@@ -1,6 +1,7 @@
 <Window x:Class="SpotiFetch.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SpotiFetch"
         Title="SpotiFetch" Height="860" Width="1240"
         MinHeight="680" MinWidth="900" Background="{StaticResource BackgroundBrush}"
         Foreground="{StaticResource TextBrush}" WindowStartupLocation="CenterScreen" SourceInitialized="Window_SourceInitialized">
@@ -27,6 +28,52 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="ToolTip" Value="{Binding FilePath}" />
             <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="SidebarIconTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="NumberColumnHeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridColumnHeader">
+                        <Border x:Name="HeaderSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <Grid Margin="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <Path x:Name="SortGlyph" Width="8" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{TemplateBinding Foreground}" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HeaderSurface" Property="Background" Value="#203342" /></Trigger>
+                            <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="SortGlyph" Property="Data" Value="M 0,5 L 4,0 L 8,5 Z" /><Setter TargetName="SortGlyph" Property="Visibility" Value="Visible" /></Trigger>
+                            <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="SortGlyph" Property="Data" Value="M 0,0 L 4,5 L 8,0 Z" /><Setter TargetName="SortGlyph" Property="Visibility" Value="Visible" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TrackArtistCellTextStyle" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Margin" Value="8,0,6,0" />
+            <Setter Property="ToolTip" Value="{Binding Artist}" />
+        </Style>
+        <Style x:Key="NumberCellTextStyle" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="6,0" />
         </Style>
         <Style x:Key="DetailsCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="0" />
@@ -60,8 +107,9 @@
                         <Grid>
                             <Border x:Name="ComboBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
                                 <Grid>
-                                    <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" />
-                                    <ToggleButton x:Name="DropDownButton" Width="30" HorizontalAlignment="Right" Focusable="False" ClickMode="Press" Content="▾" Foreground="{StaticResource AccentBrush}" Background="Transparent" BorderThickness="0" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
+                                    <ContentPresenter Grid.Column="0" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" />
+                                    <ToggleButton Grid.Column="1" x:Name="DropDownButton" Width="30" HorizontalAlignment="Right" Focusable="False" ClickMode="Press" Content="▾" Foreground="{StaticResource AccentBrush}" Background="Transparent" BorderThickness="0" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                                         <ToggleButton.Template>
                                             <ControlTemplate TargetType="ToggleButton">
                                                 <Border x:Name="DropBorder" Background="{TemplateBinding Background}" CornerRadius="0,7,7,0">
@@ -111,41 +159,99 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="PlayerLibrarySearchBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource BackgroundBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" BorderThickness="0" Margin="{TemplateBinding Padding}" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Geometry x:Key="PlayerPreviousIcon">M 19,4 L 8,12 L 19,20 Z M 5,4 L 3,4 L 3,20 L 5,20 Z</Geometry>
         <Geometry x:Key="PlayerNextIcon">M 5,4 L 16,12 L 5,20 Z M 19,4 L 21,4 L 21,20 L 19,20 Z</Geometry>
         <Geometry x:Key="PlayerPlayIcon">M 6,3 L 21,12 L 6,21 Z</Geometry>
         <Geometry x:Key="PlayerPauseIcon">M 5,4 L 9,4 L 9,20 L 5,20 Z M 15,4 L 19,4 L 19,20 L 15,20 Z</Geometry>
-        <Geometry x:Key="PlayerVolumeIcon">M 2,9 L 7,9 L 14,4 L 14,20 L 7,15 L 2,15 Z M 17,8 Q 22,12 17,16</Geometry>
-        <Geometry x:Key="PlayerMutedIcon">M 2,9 L 7,9 L 14,4 L 14,20 L 7,15 L 2,15 Z M 17,9 L 22,15 M 22,9 L 17,15</Geometry>
+        <Geometry x:Key="PlayerVolumeIcon">M 3,9 L 7,9 L 12,5 L 12,19 L 7,15 L 3,15 Z M 15,9 C 17,10 17,14 15,15 M 17,6 C 21,9 21,15 17,18</Geometry>
+        <Geometry x:Key="PlayerMutedIcon">M 3,9 L 7,9 L 12,5 L 12,19 L 7,15 L 3,15 Z M 16,9 L 21,15 M 21,9 L 16,15</Geometry>
+        <Geometry x:Key="PlayerShuffleIcon">M 16,3 L 21,3 L 21,8 M 21,3 L 14,10 M 3,6 L 6,6 C 8,6 9,8 10.5,10 L 14,14 C 15.5,16 16.5,18 19,18 L 21,18 M 17,15 L 21,18 L 17,21 M 3,18 L 6,18 C 8,18 9,16 10.5,14 M 14,10 C 15.5,8 16.5,6 19,6 L 21,6</Geometry>
+        <Geometry x:Key="PlayerRepeatIcon">M 17,3 L 21,6 L 17,9 M 21,6 L 8,6 C 5,6 3,8 3,11 M 7,21 L 3,18 L 7,15 M 3,18 L 16,18 C 19,18 21,16 21,13</Geometry>
+        <DropShadowEffect x:Key="PlayerCoverShadow" Color="#1DB954" BlurRadius="25" ShadowDepth="5" Opacity="0.5" />
         <Style x:Key="PlayerTransportButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Width" Value="42" /><Setter Property="Height" Value="38" />
-            <Setter Property="Padding" Value="9" /><Setter Property="Margin" Value="4" />
-            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
+            <Setter Property="Width" Value="34" /><Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="2" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="TransportBorder" Background="{TemplateBinding Background}" CornerRadius="17"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TransportBorder" Property="Background" Value="{StaticResource SurfaceRaisedBrush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="TransportBorder" Property="Opacity" Value="0.7" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="TransportBorder" Property="Opacity" Value="0.45" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="PlayerPlayButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="Width" Value="42" /><Setter Property="Height" Value="42" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="PlayBorder" Background="{TemplateBinding Background}" CornerRadius="21"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PlayBorder" Property="Background" Value="#35DE8B" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="PlayBorder" Property="Opacity" Value="0.78" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="PlayBorder" Property="Opacity" Value="0.5" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="PlayerModeButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource GroupCollapseButtonStyle}">
             <Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" />
-            <Setter Property="Margin" Value="2" /><Setter Property="FontSize" Value="15" />
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton"><Border x:Name="ModeBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="ModeBorder" Property="Background" Value="#1B3A2D" /><Setter TargetName="ModeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" /><Setter Property="Foreground" Value="{StaticResource AccentBrush}" /></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ModeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Margin" Value="1" /><Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton"><Border x:Name="ModeBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0" CornerRadius="15"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ModeBorder" Property="Background" Value="{StaticResource SurfaceRaisedBrush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="ModeBorder" Property="Opacity" Value="0.72" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="ModeBorder" Property="Opacity" Value="0.5" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="MiniPlayerControlButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerTransportButtonStyle}">
+            <Setter Property="Width" Value="36" /><Setter Property="Height" Value="36" /><Setter Property="Margin" Value="0" /><Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" /><Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" /><Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="MiniControlBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="MiniControlBorder" Property="Background" Value="#203342" /><Setter TargetName="MiniControlBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="MiniControlBorder" Property="Opacity" Value="0.76" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="MiniControlBorder" Property="Opacity" Value="0.48" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="MiniPlayerMuteButtonStyle" TargetType="Button" BasedOn="{StaticResource MiniPlayerControlButtonStyle}">
+            <Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" /><Setter Property="Margin" Value="0,0,5,0" />
+        </Style>
+        <Style x:Key="MiniPlayerPlayButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerPlayButtonStyle}">
+            <Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" />
+        </Style>
+        <Style x:Key="MiniPlayerModeButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource PlayerModeButtonStyle}">
+            <Setter Property="Width" Value="32" /><Setter Property="Height" Value="32" /><Setter Property="Margin" Value="0" /><Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" /><Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" /><Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton"><Border x:Name="MiniModeBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="MiniModeBorder" Property="Background" Value="#203342" /><Setter TargetName="MiniModeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="MiniModeBorder" Property="Background" Value="#1B3A2D" /><Setter TargetName="MiniModeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" /><Setter Property="Foreground" Value="{StaticResource AccentBrush}" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="MiniModeBorder" Property="Opacity" Value="0.76" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="MiniModeBorder" Property="Opacity" Value="0.48" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="PlayerTrackItemContainerStyle" TargetType="ListBoxItem">
+            <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="PlayerTrackRow" Background="{TemplateBinding Background}" CornerRadius="7"><ContentPresenter /></Border><ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PlayerTrackRow" Property="Background" Value="{StaticResource SurfaceBrush}" /></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="PlayerTrackRow" Property="Background" Value="#1A1DB954" /></Trigger>
+            </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="PlayerVolumeButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerTransportButtonStyle}">
-            <Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="7" /><Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,5,0" />
         </Style>
         <Style x:Key="PlayerSliderThumbStyle" TargetType="Thumb">
-            <Setter Property="Width" Value="8" /><Setter Property="Height" Value="14" />
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{StaticResource TextBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="3" /></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Width" Value="9" /><Setter Property="Height" Value="9" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{StaticResource TextBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="6" /></ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="PlayerSliderButtonStyle" TargetType="RepeatButton">
             <Setter Property="Focusable" Value="False" /><Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="{TemplateBinding Background}" CornerRadius="3" /></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Height="3" VerticalAlignment="Center" Background="{TemplateBinding Background}" CornerRadius="2" /></ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="PlayerVolumeSliderStyle" TargetType="Slider">
-            <Setter Property="Height" Value="22" />
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider"><Grid VerticalAlignment="Center" Height="18"><Track x:Name="PART_Track" VerticalAlignment="Center"><Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource PlayerSliderButtonStyle}" Background="{StaticResource AccentBrush}" /></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource PlayerSliderButtonStyle}" Background="{StaticResource BorderBrushSoft}" /></Track.IncreaseRepeatButton><Track.Thumb><Thumb Style="{StaticResource PlayerSliderThumbStyle}" /></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter>
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider"><Grid Height="26" Background="Transparent"><Track x:Name="PART_Track" Height="12" VerticalAlignment="Center"><Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource PlayerSliderButtonStyle}" Background="{StaticResource AccentBrush}" /></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource PlayerSliderButtonStyle}" Background="{StaticResource BorderBrushSoft}" /></Track.IncreaseRepeatButton><Track.Thumb><Thumb Style="{StaticResource PlayerSliderThumbStyle}" /></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="PlayerSeekSliderStyle" TargetType="Slider" BasedOn="{StaticResource PlayerVolumeSliderStyle}">
-            <Setter Property="Height" Value="18" />
+            <Setter Property="Height" Value="26" />
         </Style>
         <Style TargetType="DataGrid">
             <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
@@ -161,14 +267,113 @@
             <Setter Property="AutoGenerateColumns" Value="False" />
             <Setter Property="RowHeight" Value="44" />
             <Setter Property="ColumnHeaderHeight" Value="40" />
+            <Setter Property="ScrollViewer.Background" Value="{StaticResource SurfaceBrush}" />
+        </Style>
+        <Style TargetType="ScrollViewer">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <Grid Background="{TemplateBinding Background}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Row="0" Grid.Column="0" Margin="{TemplateBinding Padding}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentStringFormat="{TemplateBinding ContentStringFormat}" CanContentScroll="{TemplateBinding CanContentScroll}" />
+                                <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Row="0" Grid.Column="1" Orientation="Vertical" Minimum="0" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                                <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Minimum="0" Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}" Value="{Binding HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+                                <Border Grid.Row="1" Grid.Column="1" Background="{TemplateBinding Background}" />
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="Auto" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}" Focusable="False">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton x:Name="DecreasePage" Command="{x:Static ScrollBar.PageUpCommand}" Focusable="False" Background="Transparent" BorderThickness="0">
+                                        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="{TemplateBinding Background}" /></ControlTemplate></RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbSurface" Background="#405368" CornerRadius="5" Margin="1" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="#60758B" /></Trigger>
+                                                    <Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="{StaticResource AccentBrush}" /></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton x:Name="IncreasePage" Command="{x:Static ScrollBar.PageDownCommand}" Focusable="False" Background="Transparent" BorderThickness="0">
+                                        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="{TemplateBinding Background}" /></ControlTemplate></RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Width" Value="Auto" />
+                                <Setter Property="Height" Value="10" />
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                                <Setter TargetName="DecreasePage" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}" />
+                                <Setter TargetName="IncreasePage" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#182A35" /></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#1A1DB954" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></Trigger>
+            </Style.Triggers>
         </Style>
         <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="ToolTip" Value="Clique para ordenar por esta coluna" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridColumnHeader">
+                        <Border x:Name="HeaderSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <Grid Margin="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <Path x:Name="SortGlyph" Width="8" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{TemplateBinding Foreground}" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HeaderSurface" Property="Background" Value="#203342" /></Trigger>
+                            <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="SortGlyph" Property="Data" Value="M 0,5 L 4,0 L 8,5 Z" /><Setter TargetName="SortGlyph" Property="Visibility" Value="Visible" /></Trigger>
+                            <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="SortGlyph" Property="Data" Value="M 0,0 L 4,5 L 8,0 Z" /><Setter TargetName="SortGlyph" Property="Visibility" Value="Visible" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style TargetType="DataGridRow">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
@@ -180,14 +385,6 @@
                     <Setter Property="Foreground" Value="#FF6B6B" />
                     <Setter Property="Background" Value="#2A171D" />
                 </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style TargetType="DataGridCell">
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Style.Triggers>
-                <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource TextBrush}" /><Setter Property="Background" Value="#1B3A2D" /></Trigger>
             </Style.Triggers>
         </Style>
         <Style TargetType="TabControl">
@@ -279,16 +476,16 @@
                 </StackPanel>
                 <StackPanel Grid.Row="1">
                     <TextBlock Text="BIBLIOTECA" Foreground="{StaticResource MutedBrush}" FontSize="9" FontWeight="Bold" Margin="8,0,0,8" />
-                    <Button x:Name="NavHome" Tag="HomePage" Content="⌂   Início" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
-                    <Button x:Name="NavDownloads" Tag="DownloadsPage" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Stretch"><Grid><TextBlock Text="↓   Downloads" VerticalAlignment="Center" /><Border x:Name="DownloadsBadge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="20" Padding="6,1" CornerRadius="9" Background="{StaticResource AccentBrush}"><TextBlock x:Name="DownloadsBadgeText" FontSize="10" FontWeight="Bold" Foreground="#07130D" HorizontalAlignment="Center" /></Border></Grid></Button>
-                    <Button x:Name="NavQueue" Tag="QueuePage" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Stretch"><Grid><TextBlock Text="☷   Fila de downloads" VerticalAlignment="Center" /><Border x:Name="QueueBadge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="20" Padding="6,1" CornerRadius="9" Background="{StaticResource AccentBrush}"><TextBlock x:Name="QueueBadgeText" FontSize="10" FontWeight="Bold" Foreground="#07130D" HorizontalAlignment="Center" /></Border></Grid></Button>
-                    <Button x:Name="NavCompleted" Tag="CompletedPage" Content="✓   Concluídos" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
-                    <Button x:Name="NavActivity" Tag="ActivityPage" Content="◷   Atividade" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
-                    <Button x:Name="NavLogs" Tag="LogsPage" Content="☰   Logs" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
-                    <Button x:Name="NavPlayer" Tag="PlayerPage" Content="♫   Player" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
+                    <Button x:Name="NavHome" Tag="HomePage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE80F;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Início" VerticalAlignment="Center"/></Grid></Button>
+                    <Button x:Name="NavDownloads" Tag="DownloadsPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="&#xE896;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Downloads" VerticalAlignment="Center"/><Border x:Name="DownloadsBadge" Grid.Column="2" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="20" Padding="6,1" CornerRadius="9" Background="{StaticResource AccentBrush}"><TextBlock x:Name="DownloadsBadgeText" FontSize="10" FontWeight="Bold" Foreground="#07130D" HorizontalAlignment="Center" /></Border></Grid></Button>
+                    <Button x:Name="NavQueue" Tag="QueuePage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8FD;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Fila de downloads" VerticalAlignment="Center"/><Border x:Name="QueueBadge" Grid.Column="2" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="20" Padding="6,1" CornerRadius="9" Background="{StaticResource AccentBrush}"><TextBlock x:Name="QueueBadgeText" FontSize="10" FontWeight="Bold" Foreground="#07130D" HorizontalAlignment="Center" /></Border></Grid></Button>
+                    <Button x:Name="NavCompleted" Tag="CompletedPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE73E;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Concluídos" VerticalAlignment="Center"/></Grid></Button>
+                    <Button x:Name="NavActivity" Tag="ActivityPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE823;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Atividade" VerticalAlignment="Center"/></Grid></Button>
+                    <Button x:Name="NavLogs" Tag="LogsPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8A5;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Logs" VerticalAlignment="Center"/></Grid></Button>
+                    <Button x:Name="NavPlayer" Tag="PlayerPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8D6;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Player" VerticalAlignment="Center"/></Grid></Button>
                     <Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="8,15" />
-                    <Button x:Name="NavSettings" Tag="SettingsPage" Content="⚙   Configurações" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
-                    <Button x:Name="NavAbout" Tag="AboutPage" Content="ⓘ   Sobre" Click="NavigationButton_Click" Margin="0,2" Padding="12,11" HorizontalContentAlignment="Left" />
+                    <Button x:Name="NavSettings" Tag="SettingsPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE713;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Configurações" VerticalAlignment="Center"/></Grid></Button>
+                    <Button x:Name="NavAbout" Tag="AboutPage" Click="NavigationButton_Click" Margin="0,2" Padding="10,9" HorizontalContentAlignment="Stretch"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE946;" Style="{StaticResource SidebarIconTextStyle}"/><TextBlock Grid.Column="1" Text="Sobre" VerticalAlignment="Center"/></Grid></Button>
                 </StackPanel>
                 <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" CornerRadius="10" Padding="11" Margin="0,16,0,0">
                     <StackPanel>
@@ -353,15 +550,16 @@
                 <Border x:Name="DownloadsListBorder" Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="14" Padding="8" Margin="0,0,0,12">
                     <Grid x:Name="DownloadsContentGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="TrackDetailsColumn" Width="0"/></Grid.ColumnDefinitions>
                         <Grid Grid.Column="0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <TextBox x:Name="PlaylistSearchBox" Height="34" Margin="0,0,0,8" Padding="10,5" VerticalContentAlignment="Center" ToolTip="Filtrar faixas desta lista por música, artista ou álbum" TextChanged="PlaylistSearch_TextChanged"/>
-                        <DataGrid x:Name="DownloadsGrid" Grid.Row="1" AlternationCount="2" RowHeight="68" SelectionUnit="FullRow" SelectionMode="Single" SelectionChanged="DownloadsGrid_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Auto" MinWidth="0">
+                        <Grid Grid.Row="0" Height="36" Margin="0,0,0,8"><TextBox x:Name="PlaylistSearchBox" Height="36" Padding="11,5" VerticalContentAlignment="Center" Background="{StaticResource BackgroundBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CaretBrush="{StaticResource AccentBrush}" ToolTip="Filtrar faixas desta lista por música, artista ou álbum" TextChanged="PlaylistSearch_TextChanged"/><TextBlock x:Name="PlaylistSearchHint" Text="Filtrar músicas, artistas ou álbuns..." Foreground="{StaticResource MutedBrush}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/></Grid>
+                        <DataGrid x:Name="DownloadsGrid" Grid.Row="1" AlternationCount="2" RowHeight="72" ColumnHeaderHeight="42" SelectionUnit="FullRow" SelectionMode="Single" SelectionChanged="DownloadsGrid_SelectionChanged" Sorting="DownloadsGrid_Sorting" CanUserSortColumns="True" ScrollViewer.HorizontalScrollBarVisibility="Auto" MinWidth="0">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="42"/>
-                                <DataGridTemplateColumn Header="MÚSICA / ARTISTA" Width="1.45*"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid VerticalAlignment="Center"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="38" Height="38" CornerRadius="7" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True"><Grid><TextBlock Text="♫" Foreground="{StaticResource AccentBrush}" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding ArtworkUrl}" Stretch="UniformToFill"/></Grid></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationDisplay}" Width="0.55*" MinWidth="58"/>
-                                <DataGridTemplateColumn Header="PROGRESSO" Width="1.25*" MinWidth="110"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid VerticalAlignment="Center"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Progress, StringFormat={}{0:0}%}" FontSize="9" Foreground="{StaticResource AccentBrush}"/><ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="6" Minimum="0" Maximum="100" Value="{Binding Progress}" Margin="0,4,0,1" ClipToBounds="True"/><TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding SpeedAndSize}" FontSize="8" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="STATUS" Width="0.9*" MinWidth="82"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding FormatDisplay}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="AÇÕES" Width="1.05*" MinWidth="92"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Button Content="Repetir" Style="{StaticResource RetryRowButton}" Click="RetryTrack_Click" ToolTip="Baixar esta faixa novamente" /><Button Content="Pasta" Style="{StaticResource FolderRowButton}" Click="OpenTrackFolder_Click" ToolTip="Mostrar o arquivo no Explorer" /></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTextColumn Header="#" Binding="{Binding Number}" SortMemberPath="Number" Width="56" ElementStyle="{StaticResource NumberCellTextStyle}" HeaderStyle="{StaticResource NumberColumnHeaderStyle}"/>
+                                <DataGridTemplateColumn Header="MÚSICA" SortMemberPath="Title" Width="1.3*" MinWidth="155"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid VerticalAlignment="Center" Margin="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="38" Height="38" CornerRadius="7" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True"><Grid><TextBlock Text="♫" Foreground="{StaticResource AccentBrush}" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding ArtworkUrl}" Stretch="UniformToFill"/></Grid></Border><TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0,4,0" ToolTip="{Binding Title}"/></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTextColumn Header="ARTISTA" Binding="{Binding Artist}" SortMemberPath="Artist" Width="0.95*" MinWidth="120" ElementStyle="{StaticResource TrackArtistCellTextStyle}"/>
+                                <DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationDisplay}" SortMemberPath="DurationSeconds" Width="0.55*" MinWidth="64"/>
+                                <DataGridTemplateColumn Header="PROGRESSO" SortMemberPath="Progress" Width="1.2*" MinWidth="110"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid VerticalAlignment="Center" Margin="5,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><TextBlock Text="{Binding Progress, StringFormat={}{0:0}%}" FontSize="9" Foreground="{StaticResource AccentBrush}"/><ProgressBar Grid.Row="1" Height="6" Minimum="0" Maximum="100" Value="{Binding Progress}" Margin="0,4,0,1" ClipToBounds="True"/><TextBlock Grid.Row="2" Text="{Binding SpeedAndSize}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="STATUS" SortMemberPath="StatusSortKey" Width="1.05*" MinWidth="110"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" Margin="5,0"><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding FormatDisplay}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="AÇÕES" CanUserSort="False" Width="1.05*" MinWidth="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0"><Button Content="Repetir" Style="{StaticResource RetryRowButton}" Click="RetryTrack_Click" ToolTip="Baixar esta faixa novamente" /><Button Content="Pasta" Style="{StaticResource FolderRowButton}" Click="OpenTrackFolder_Click" ToolTip="Mostrar o arquivo no Explorer" /></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid></Grid>
                         <Border x:Name="TrackDetailsPanel" Grid.Column="1" Width="350" Margin="12,0,0,0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="20" Background="{StaticResource SurfaceRaisedBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
@@ -376,7 +574,7 @@
                 <StackPanel Visibility="Collapsed"><TextBlock x:Name="DetailBitrateSummary"/><TextBlock x:Name="DetailCompletedCount"/><TextBlock x:Name="DetailFailedCount"/></StackPanel>
             </Grid>
 
-            <Grid x:Name="QueuePage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><StackPanel Margin="2,0,0,18"><TextBlock Text="Fila de downloads" FontSize="27" FontWeight="Bold"/><TextBlock x:Name="QueuePageSummary" Text="0 itens aguardando" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/></StackPanel><DataGrid x:Name="QueueGrid" Grid.Row="1" AlternationCount="2" RowHeight="58"><DataGrid.Columns><DataGridTextColumn Header="#" Binding="{Binding Number}" Width="54"/><DataGridTemplateColumn Header="MÚSICA / ARTISTA" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold"/><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,3,0,0"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationDisplay}" Width="90"/><DataGridTextColumn Header="STATUS" Binding="{Binding Status}" Width="180"/><DataGridTextColumn Header="FORMATO" Binding="{Binding FormatDisplay}" Width="120"/></DataGrid.Columns></DataGrid></Grid>
+            <Grid x:Name="QueuePage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><StackPanel Margin="2,0,0,18"><TextBlock Text="Fila de downloads" FontSize="27" FontWeight="Bold"/><TextBlock x:Name="QueuePageSummary" Text="0 itens aguardando" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/></StackPanel><DataGrid x:Name="QueueGrid" Grid.Row="1" AlternationCount="2" RowHeight="58"><DataGrid.Columns><DataGridTextColumn Header="#" Binding="{Binding Number}" Width="56" ElementStyle="{StaticResource NumberCellTextStyle}" HeaderStyle="{StaticResource NumberColumnHeaderStyle}"/><DataGridTemplateColumn Header="MÚSICA / ARTISTA" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold"/><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,3,0,0"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationDisplay}" Width="90"/><DataGridTextColumn Header="STATUS" Binding="{Binding Status}" Width="180"/><DataGridTextColumn Header="FORMATO" Binding="{Binding FormatDisplay}" Width="120"/></DataGrid.Columns></DataGrid></Grid>
             <Grid x:Name="CompletedPage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid Margin="2,0,2,18"><StackPanel><TextBlock Text="Concluídos" FontSize="27" FontWeight="Bold"/><TextBlock x:Name="CompletedPageSummary" Text="Histórico das músicas baixadas" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/></StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button x:Name="OpenCompletedButton" Content="Abrir arquivo" Click="OpenCompletedFile_Click" IsEnabled="False" Margin="0,0,8,0"/><Button x:Name="OpenCompletedFolderButton" Content="Abrir pasta" Click="OpenCompletedFolder_Click" IsEnabled="False"/></StackPanel></Grid><DataGrid x:Name="CompletedGrid" Grid.Row="1" AlternationCount="2" RowHeight="58" SelectionChanged="CompletedGrid_SelectionChanged"><DataGrid.Columns><DataGridTemplateColumn Header="MÚSICA / ARTISTA" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid VerticalAlignment="Center"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="38" Height="38" CornerRadius="7" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True"><Grid><TextBlock Text="♫" Foreground="{StaticResource AccentBrush}" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding ArtworkUrl}" Stretch="UniformToFill"/></Grid></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationDisplay}" Width="90"/><DataGridTextColumn Header="ARQUIVO" Binding="{Binding FilePath}" Width="260" ElementStyle="{StaticResource FilePathTextStyle}"/><DataGridTextColumn Header="CONCLUÍDO EM" Binding="{Binding CompletedAt, StringFormat={}{0:dd/MM/yyyy HH:mm}}" Width="155"/></DataGrid.Columns></DataGrid></Grid>
             <Grid x:Name="ActivityPage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><StackPanel Margin="2,0,0,18"><TextBlock Text="Atividade" FontSize="27" FontWeight="Bold"/><TextBlock Text="Eventos importantes do SpotiFetch" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/></StackPanel><ListBox x:Name="ActivityList" Grid.Row="1" Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}" BorderThickness="0" Padding="10" ItemContainerStyle="{StaticResource ActivityItemContainerStyle}"><ListBox.ItemTemplate><DataTemplate><Border BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,0,0,1" Padding="10,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Time}" Foreground="{StaticResource MutedBrush}" FontSize="10" VerticalAlignment="Center"/><Border Grid.Column="1" Background="{StaticResource SurfaceRaisedBrush}" CornerRadius="8" Padding="8,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Type}" FontSize="9" FontWeight="Bold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource TextBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Type}" Value="DOWNLOAD"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></DataTrigger><DataTrigger Binding="{Binding Type}" Value="ERRO"><Setter Property="Foreground" Value="#FFFF6B6B"/></DataTrigger><DataTrigger Binding="{Binding Type}" Value="INFO"><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></DataTrigger><DataTrigger Binding="{Binding Type}" Value="PLAYLIST"><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/></DataTrigger><DataTrigger Binding="{Binding Type}" Value="CONTROLE"><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Border><TextBlock Grid.Column="2" Text="{Binding Description}" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/></Grid></Border></DataTemplate></ListBox.ItemTemplate></ListBox></Grid>
             <Grid x:Name="LogsPage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid Margin="2,0,2,18"><StackPanel><TextBlock Text="Logs" FontSize="27" FontWeight="Bold"/><TextBlock Text="Diagnósticos e detalhes técnicos" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/></StackPanel><Button Content="Copiar logs" HorizontalAlignment="Right" Click="CopyLogs_Click"/></Grid><ListBox x:Name="DetailedLogsList" Grid.Row="1" Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource MutedBrush}" BorderThickness="0" Padding="12"/></Grid>
@@ -388,58 +586,138 @@
                         <Border Grid.Column="0" Background="{StaticResource SurfaceRaisedBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,12,0">
                             <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <Border Width="190" Height="190" CornerRadius="12" Background="{StaticResource BackgroundBrush}" ClipToBounds="True" HorizontalAlignment="Center" Margin="0,4,0,16"><Grid><TextBlock x:Name="PlayerCoverFallback" Text="♫" FontSize="68" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image x:Name="PlayerCoverImage" Stretch="UniformToFill" Visibility="Collapsed"/></Grid></Border>
+                                    <Border Width="190" Height="190" CornerRadius="8" Background="{StaticResource BackgroundBrush}" Effect="{StaticResource PlayerCoverShadow}" HorizontalAlignment="Center" Margin="0,4,0,16"><Border CornerRadius="8" ClipToBounds="True"><Grid><TextBlock x:Name="PlayerCoverFallback" Text="♫" FontSize="68" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image x:Name="PlayerCoverImage" Stretch="UniformToFill" Visibility="Collapsed"/></Grid></Border></Border>
                                     <TextBlock x:Name="PlayerCurrentTitle" Text="Escolha uma música" FontSize="18" FontWeight="Bold" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="PlayerCurrentArtist" Text="Sua biblioteca concluída" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" TextAlignment="Center"/>
                                     <TextBlock x:Name="PlayerCurrentAlbum" Text="" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,3,0,0" TextAlignment="Center"/>
                                     <TextBlock x:Name="PlayerStatusText" Text="Pronto para tocar" Foreground="{StaticResource AccentBrush}" FontSize="10" Margin="0,10,0,0" TextAlignment="Center"/>
                                 </StackPanel>
+                                <Button x:Name="PlayerHelpButton" Grid.Row="0" Width="26" Height="26" Padding="0" Content="?" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Ver atalhos do player" Click="PlayerHelpButton_Click" />
+                                <Popup x:Name="PlayerHelpPopup" PlacementTarget="{Binding ElementName=PlayerHelpButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                                    <Border Width="250" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                        <StackPanel><TextBlock Text="Atalhos do player" FontWeight="SemiBold" Margin="0,0,0,8"/><TextBlock Text="Espaço  Pausar ou continuar&#x0a;Ctrl + ←  Faixa anterior&#x0a;Ctrl + →  Próxima faixa&#x0a;Ctrl + ↑/↓  Ajustar volume" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/><Button Content="Fechar" HorizontalAlignment="Right" Padding="10,5" Margin="0,10,0,0" Click="PlayerHelpClose_Click"/></StackPanel>
+                                    </Border>
+                                </Popup>
                                 <StackPanel Grid.Row="1" Margin="0,14,0,0">
                                     <Slider x:Name="PlayerSeekSlider" Style="{StaticResource PlayerSeekSliderStyle}" IsMoveToPointEnabled="True" Minimum="0" Maximum="1" Value="0" PreviewMouseLeftButtonDown="PlayerSeekStart" PreviewMouseLeftButtonUp="PlayerSeekEnd" PreviewKeyUp="PlayerSeekKeyUp"/>
                                     <Grid Margin="0,2,0,8"><TextBlock x:Name="PlayerPositionText" Text="0:00" FontSize="10" Foreground="{StaticResource MutedBrush}"/><TextBlock x:Name="PlayerDurationText" Text="0:00" FontSize="10" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right"/></Grid>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <ToggleButton x:Name="PlayerShuffleButton" Content="⤨" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Reprodução aleatória desativada" Click="PlayerShuffle_Click"/>
-                                        <Button Style="{StaticResource PlayerTransportButtonStyle}" ToolTip="Música anterior · Ctrl+←" Click="PlayerPrevious_Click"><Viewbox><Path Data="{StaticResource PlayerPreviousIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
-                                        <Button x:Name="PlayerPlayPauseButton" Width="46" Height="40" Margin="4" Style="{StaticResource PrimaryButton}" ToolTip="Reproduzir ou pausar · Espaço" Click="PlayerPlayPause_Click"><Viewbox Width="16" Height="16"><Path x:Name="PlayerPlayPauseIcon" Data="{StaticResource PlayerPlayIcon}" Fill="#07130D"/></Viewbox></Button>
-                                        <Button Style="{StaticResource PlayerTransportButtonStyle}" ToolTip="Próxima música · Ctrl+→" Click="PlayerNext_Click"><Viewbox><Path Data="{StaticResource PlayerNextIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
-                                        <ToggleButton x:Name="PlayerRepeatButton" Content="↻" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Repetição desligada" Click="PlayerRepeat_Click"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0"><Button x:Name="PlayerMuteButton" Style="{StaticResource PlayerVolumeButtonStyle}" ToolTip="Silenciar" Click="PlayerMute_Click"><Viewbox><Path x:Name="PlayerVolumeIcon" Data="{StaticResource PlayerVolumeIcon}" Fill="{StaticResource TextBrush}" Stroke="{StaticResource TextBrush}" StrokeThickness="1"/></Viewbox></Button><Slider x:Name="PlayerVolumeSlider" Style="{StaticResource PlayerVolumeSliderStyle}" IsMoveToPointEnabled="True" Width="150" Minimum="0" Maximum="1" Value="0.8" ValueChanged="PlayerVolume_Changed"/><TextBlock x:Name="PlayerVolumeText" Text="80%" FontSize="10" Foreground="{StaticResource MutedBrush}" Width="38" TextAlignment="Right" VerticalAlignment="Center" Margin="7,0,0,0"/></StackPanel>
-                                    <TextBlock Text="Atalhos: Espaço pausar · Ctrl+←/→ anterior/próxima · Ctrl+↑/↓ volume" FontSize="9" Foreground="{StaticResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <Grid Width="220" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <ToggleButton x:Name="PlayerShuffleButton" Grid.Column="0" HorizontalAlignment="Center" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Reprodução aleatória desativada" Click="PlayerShuffle_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerShuffleIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox></ToggleButton>
+                                        <Button Grid.Column="1" HorizontalAlignment="Center" Style="{StaticResource PlayerTransportButtonStyle}" ToolTip="Música anterior · Ctrl+←" Click="PlayerPrevious_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerPreviousIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
+                                        <Button x:Name="PlayerPlayPauseButton" Grid.Column="2" HorizontalAlignment="Center" Style="{StaticResource PlayerPlayButtonStyle}" ToolTip="Reproduzir ou pausar · Espaço" Click="PlayerPlayPause_Click"><Grid Width="16" Height="16"><Viewbox x:Name="PlayerPlayGlyph" Width="15" Height="15" Stretch="Uniform"><Path Data="{StaticResource PlayerPlayIcon}" Fill="#0B131E" Margin="2,0,0,0"/></Viewbox><StackPanel x:Name="PlayerPauseGlyph" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"><Rectangle Width="3.5" Height="14" Fill="#0B131E" RadiusX="1.5" RadiusY="1.5" Margin="0,0,4,0"/><Rectangle Width="3.5" Height="14" Fill="#0B131E" RadiusX="1.5" RadiusY="1.5"/></StackPanel></Grid></Button>
+                                        <Button Grid.Column="3" HorizontalAlignment="Center" Style="{StaticResource PlayerTransportButtonStyle}" ToolTip="Próxima música · Ctrl+→" Click="PlayerNext_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerNextIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
+                                        <ToggleButton x:Name="PlayerRepeatButton" Grid.Column="4" HorizontalAlignment="Center" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Repetição desligada" Click="PlayerRepeat_Click"><Grid Width="18" Height="18"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerRepeatIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox><Border x:Name="PlayerRepeatOneBadge" Width="9" Height="9" CornerRadius="4.5" Background="{StaticResource SurfaceBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="Collapsed"><TextBlock Text="1" FontSize="6" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Grid></ToggleButton>
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0"><Button x:Name="PlayerMuteButton" Style="{StaticResource PlayerVolumeButtonStyle}" ToolTip="Silenciar" Click="PlayerMute_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path x:Name="PlayerVolumeIcon" Data="{StaticResource PlayerVolumeIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox></Button><Slider x:Name="PlayerVolumeSlider" Style="{StaticResource PlayerVolumeSliderStyle}" IsMoveToPointEnabled="True" Width="150" Minimum="0" Maximum="1" Value="0.8" ValueChanged="PlayerVolume_Changed"/><TextBlock x:Name="PlayerVolumeText" Text="80%" FontSize="10" Foreground="{StaticResource MutedBrush}" Width="38" TextAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>
                         <Border Grid.Column="1" Background="{StaticResource SurfaceRaisedBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="14">
                             <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                 <Grid Margin="2,0,2,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Biblioteca baixada" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="PlayerLibrarySummary" Text="0 músicas disponíveis" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,4,0,0"/></StackPanel><ComboBox x:Name="PlayerPlaylistSelector" Grid.Column="1" MinWidth="150" MaxWidth="220" VerticalAlignment="Center" Style="{StaticResource PlayerComboBoxStyle}" ItemContainerStyle="{StaticResource PlayerComboBoxItemStyle}" SelectionChanged="PlayerPlaylist_SelectionChanged"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate></ComboBox></Grid>
-                                <TextBox x:Name="PlayerSearchBox" Grid.Row="1" Height="38" VerticalContentAlignment="Center" Margin="0,0,0,10" Padding="10,6" FontSize="12" ToolTip="Buscar por música, artista ou álbum" TextChanged="PlayerSearch_TextChanged"/>
-                                <ListBox x:Name="PlayerTrackList" Grid.Row="2" Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" SelectionChanged="PlayerTrackList_SelectionChanged"><ListBox.ItemTemplate><DataTemplate><Grid Margin="3,2"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="55"/></Grid.ColumnDefinitions><Border Width="34" Height="34" CornerRadius="6" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True"><Grid><TextBlock Text="♫" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding ArtworkUrl}" Stretch="UniformToFill"/></Grid></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="5,0,8,0"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/></StackPanel><TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Foreground="{StaticResource MutedBrush}" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+                                <Border Grid.Row="1" Height="38" Margin="0,0,0,10" Background="{StaticResource BackgroundBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="8" Padding="9,0">
+                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="⌕" FontSize="22" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Center"/><Grid Grid.Column="1"><TextBox x:Name="PlayerSearchBox" Style="{StaticResource PlayerLibrarySearchBoxStyle}" FontSize="12" ToolTip="Buscar por música, artista ou álbum" TextChanged="PlayerSearch_TextChanged"/><TextBlock x:Name="PlayerSearchHint" Text="Filtrar músicas..." Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" IsHitTestVisible="False"/><Button x:Name="ClearPlayerSearchButton" Content="×" Width="26" Height="26" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Limpar busca" Click="ClearPlayerSearch_Click"/></Grid></Grid>
+                                </Border>
+                                <ListBox x:Name="PlayerTrackList" Grid.Row="2" Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" SelectionChanged="PlayerTrackList_SelectionChanged" ItemContainerStyle="{StaticResource PlayerTrackItemContainerStyle}" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                    <ListBox.ItemTemplate><DataTemplate><Grid Margin="3,2"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="55"/></Grid.ColumnDefinitions><Border Width="34" Height="34" CornerRadius="6" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True"><Grid><TextBlock Text="♫" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/><local:ArtworkThumbnail ArtworkUrl="{Binding ArtworkUrl}" AudioFilePath="{Binding FilePath}" Stretch="UniformToFill"/></Grid></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="5,0,8,0"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource TextBrush}"/><Style.Triggers><DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock Text="{Binding Artist}" Foreground="{StaticResource MutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/></StackPanel><TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Foreground="{StaticResource MutedBrush}" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right"/></Grid></DataTemplate></ListBox.ItemTemplate>
+                                </ListBox>
                             </Grid>
                         </Border>
                     </Grid>
                 </Border>
             </Grid>
-            <Grid x:Name="SettingsPage" Visibility="Collapsed"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel><TextBlock Text="Configurações" FontSize="27" FontWeight="Bold"/><TextBlock Text="Preferências de download, desempenho e autenticação" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,20"/><Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="14" Padding="22"><StackPanel><TextBlock Text="DOWNLOADS" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/><TextBlock Text="QUALIDADE DE ÁUDIO · MP3" Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"/><StackPanel Orientation="Horizontal" Margin="0,10,0,12"><RadioButton x:Name="Quality320" Content="320 kbps" Tag="320" GroupName="Quality" Checked="Quality_Checked"/><RadioButton x:Name="Quality256" Content="256 kbps" Tag="256" GroupName="Quality" Checked="Quality_Checked"/><RadioButton x:Name="Quality128" Content="128 kbps" Tag="128" GroupName="Quality" Checked="Quality_Checked"/></StackPanel><CheckBox x:Name="AvoidLiveCheckBox" Content="Evitar versões ao vivo" Margin="0,0,0,6" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="AvoidLive_Checked" Unchecked="AvoidLive_Checked"/><TextBlock Text="Filtra resultados identificados como gravações ao vivo." Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,0,0,16" TextWrapping="Wrap"/><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,0,0,18"/><TextBlock Text="DESEMPENHO" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/><TextBlock Text="THREADS SIMULTÂNEAS · ATÉ 32" Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"/><UniformGrid Columns="2" Margin="0,10,0,8"><RadioButton x:Name="Workers1" Content="1 thread" Tag="1" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers4" Content="4 threads" Tag="4" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers6" Content="6 threads" Tag="6" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers8" Content="8 threads" Tag="8" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers16" Content="16 threads" Tag="16" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="WorkersCustom" Content="Personalizado" Tag="custom" GroupName="Workers" Checked="WorkersPreset_Checked"/></UniformGrid><StackPanel x:Name="CustomWorkersPanel" Visibility="Collapsed" Margin="0,0,0,16"><Slider x:Name="WorkersSlider" Minimum="1" Maximum="32" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="WorkersSlider_ValueChanged"/><TextBlock x:Name="WorkersValueText" Text="4 threads" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Right" Margin="0,6,0,0"/></StackPanel><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,4,0,18"/><TextBlock Text="PASTA E DUPLICADOS" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/><TextBlock x:Name="OutputPathText" Text="Downloads" TextWrapping="Wrap" Margin="0,8,0,12"/><Button Content="Escolher pasta" HorizontalAlignment="Left" Click="ChooseFolderButton_Click"/><CheckBox x:Name="SkipExistingCheckBox" Content="Pular músicas já baixadas" Margin="0,18,0,0" Style="{StaticResource GreenToggleCheckBoxStyle}" IsChecked="True" Checked="SkipExisting_Checked" Unchecked="SkipExisting_Checked"/><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,18,0,16"/><TextBlock Text="AUTENTICAÇÃO YOUTUBE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,8"/><CheckBox x:Name="UseChromeCookiesCheckBox" Content="Usar cookies do Chrome no YouTube" Margin="0,12,0,0" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="UseChromeCookies_Checked" Unchecked="UseChromeCookies_Checked"/><TextBlock Text="O Chrome pode impedir a leitura dos cookies protegidos pelo Windows." Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,8,0,0"/><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,18,0,16"/><TextBlock Text="DISCORD RICH PRESENCE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold"/><CheckBox x:Name="DiscordPresenceCheckBox" Content="Integrar com o Discord" Margin="0,10,0,12" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="DiscordPresenceSetting_Changed" Unchecked="DiscordPresenceSetting_Changed"/><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,0,0,16"/><TextBlock Text="AVANÇADO" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Diagnósticos técnicos e histórico ficam em %LOCALAPPDATA%\SpotiFetch." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/><Border Height="1" Background="{StaticResource BorderBrushSoft}" Margin="0,18,0,16"/><TextBlock Text="INTERFACE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Tema escuro SpotiFetch · azul-marinho com destaque verde." Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0"/><TextBlock Text="SOBRE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,18,0,0"/><TextBlock Text="As alterações são salvas automaticamente." Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0"/></StackPanel></Border></StackPanel></ScrollViewer></Grid>
-            <Grid x:Name="AboutPage" Visibility="Collapsed"><StackPanel Margin="2"><TextBlock Text="Sobre o SpotiFetch" FontSize="27" FontWeight="Bold"/><TextBlock Text="Música para sua biblioteca" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,20"/><Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="14" Padding="22"><StackPanel><TextBlock Text="SPOTIFETCH" FontSize="21" FontWeight="Bold"/><TextBlock Text="Aplicativo desktop para organizar downloads de áudio." Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0"/><TextBlock Text="WPF · C#" Foreground="{StaticResource AccentBrush}" Margin="0,14,0,0"/></StackPanel></Border></StackPanel></Grid>
-        </Grid>
-        <Border x:Name="MiniPlayerBar" Grid.Column="1" Grid.Row="1" Visibility="Collapsed" Height="78" Margin="0,10,0,0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="10,6">
-            <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
-                    <Border Width="38" Height="38" CornerRadius="6" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True" VerticalAlignment="Center"><Grid><TextBlock x:Name="MiniPlayerCoverFallback" Text="♫" Foreground="{StaticResource AccentBrush}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image x:Name="MiniPlayerCoverImage" Stretch="UniformToFill" Visibility="Collapsed"/></Grid></Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0"><TextBlock x:Name="MiniPlayerTitle" Text="Nenhuma música tocando" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="MiniPlayerArtist" Text="Escolha uma faixa na biblioteca" Foreground="{StaticResource MutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/></StackPanel>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ToggleButton x:Name="MiniPlayerShuffleButton" Content="⤨" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Reprodução aleatória desativada" Click="PlayerShuffle_Click"/>
-                        <Button Style="{StaticResource PlayerTransportButtonStyle}" Width="34" Height="32" Margin="1" Padding="7" ToolTip="Anterior" Click="PlayerPrevious_Click"><Viewbox><Path Data="{StaticResource PlayerPreviousIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
-                        <Button x:Name="MiniPlayerPlayPauseButton" Width="38" Height="34" Margin="2" Padding="9" Style="{StaticResource PrimaryButton}" ToolTip="Reproduzir ou pausar" Click="PlayerPlayPause_Click"><Viewbox Width="14" Height="14"><Path x:Name="MiniPlayerPlayPauseIcon" Data="{StaticResource PlayerPlayIcon}" Fill="#07130D"/></Viewbox></Button>
-                        <Button Style="{StaticResource PlayerTransportButtonStyle}" Width="34" Height="32" Margin="1" Padding="7" ToolTip="Próxima" Click="PlayerNext_Click"><Viewbox><Path Data="{StaticResource PlayerNextIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
-                        <ToggleButton x:Name="MiniPlayerRepeatButton" Content="↻" Style="{StaticResource PlayerModeButtonStyle}" ToolTip="Repetição desligada" Click="PlayerRepeat_Click"/>
+            <Grid x:Name="SettingsPage" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="2,0,2,24" MaxWidth="1200" HorizontalAlignment="Stretch">
+                        <TextBlock Text="Configurações" FontSize="27" FontWeight="Bold"/>
+                        <TextBlock Text="Preferências de download, desempenho e autenticação" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,18"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,6,12">
+                                <StackPanel>
+                                    <TextBlock Text="DOWNLOADS" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/>
+                                    <TextBlock Text="QUALIDADE DE ÁUDIO · MP3" Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,12"><RadioButton x:Name="Quality320" Content="320 kbps" Tag="320" GroupName="Quality" Checked="Quality_Checked"/><RadioButton x:Name="Quality256" Content="256 kbps" Tag="256" GroupName="Quality" Checked="Quality_Checked"/><RadioButton x:Name="Quality128" Content="128 kbps" Tag="128" GroupName="Quality" Checked="Quality_Checked"/></StackPanel>
+                                    <CheckBox x:Name="AvoidLiveCheckBox" Content="Evitar versões ao vivo" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="AvoidLive_Checked" Unchecked="AvoidLive_Checked"/>
+                                    <TextBlock Text="Filtra resultados identificados como gravações ao vivo." Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="6,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="DESEMPENHO" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/>
+                                    <TextBlock Text="THREADS SIMULTÂNEAS · ATÉ 32" Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"/>
+                                    <UniformGrid Columns="2" Margin="0,8,0,4"><RadioButton x:Name="Workers1" Content="1 thread" Tag="1" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers4" Content="4 threads" Tag="4" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers6" Content="6 threads" Tag="6" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers8" Content="8 threads" Tag="8" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="Workers16" Content="16 threads" Tag="16" GroupName="Workers" Checked="WorkersPreset_Checked"/><RadioButton x:Name="WorkersCustom" Content="Personalizado" Tag="custom" GroupName="Workers" Checked="WorkersPreset_Checked"/></UniformGrid>
+                                    <StackPanel x:Name="CustomWorkersPanel" Visibility="Collapsed" Margin="0,4,0,0"><Slider x:Name="WorkersSlider" Minimum="1" Maximum="32" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="WorkersSlider_ValueChanged"/><TextBlock x:Name="WorkersValueText" Text="4 threads" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Right" Margin="0,4,0,0"/></StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="PASTA E DUPLICADOS" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,10"/>
+                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="OutputPathText" IsReadOnly="True" Background="{StaticResource BackgroundBrush}" BorderBrush="{StaticResource BorderBrushSoft}" Padding="10,8" VerticalContentAlignment="Center" ToolTip="Pasta onde as músicas são salvas"/><Button Grid.Column="1" Content="Escolher pasta" Margin="8,0,0,0" Padding="12,8" Click="ChooseFolderButton_Click"/></Grid>
+                                    <CheckBox x:Name="SkipExistingCheckBox" Content="Pular músicas já baixadas" Margin="0,12,0,0" Style="{StaticResource GreenToggleCheckBoxStyle}" IsChecked="True" Checked="SkipExisting_Checked" Unchecked="SkipExisting_Checked"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,6,12">
+                                <StackPanel>
+                                    <TextBlock Text="AUTENTICAÇÃO YOUTUBE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,10"/>
+                                    <CheckBox x:Name="UseChromeCookiesCheckBox" Content="Usar cookies do Chrome no YouTube" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="UseChromeCookies_Checked" Unchecked="UseChromeCookies_Checked"/>
+                                    <TextBlock Text="O Chrome pode impedir a leitura dos cookies protegidos pelo Windows." Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="6,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="DISCORD RICH PRESENCE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,10"/>
+                                    <CheckBox x:Name="DiscordPresenceCheckBox" Content="Integrar com o Discord" Style="{StaticResource GreenToggleCheckBoxStyle}" Checked="DiscordPresenceSetting_Changed" Unchecked="DiscordPresenceSetting_Changed"/>
+                                    <TextBlock Text="Mostra no Discord a faixa reproduzida no player." Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="3" Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,6,12">
+                                <StackPanel>
+                                    <TextBlock Text="AVANÇADO" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold"/>
+                                    <TextBlock Text="Diagnósticos técnicos e histórico ficam em %LOCALAPPDATA%\SpotiFetch." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="3" Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="6,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="INTERFACE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold"/>
+                                    <TextBlock Text="Tema azul-marinho com destaque verde. As preferências são salvas automaticamente." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                     </StackPanel>
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0"><Slider x:Name="MiniPlayerVolumeSlider" Style="{StaticResource PlayerVolumeSliderStyle}" IsMoveToPointEnabled="True" Width="82" Minimum="0" Maximum="1" Value="0.8" ValueChanged="PlayerVolume_Changed"/><TextBlock x:Name="MiniPlayerVolumeText" Text="80%" Width="32" FontSize="9" Foreground="{StaticResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center" Margin="4,0,0,0"/></StackPanel>
-                    <Button Grid.Column="4" Content="♫" Width="30" Height="30" Padding="4" VerticalAlignment="Center" ToolTip="Abrir player" Click="PlayerOpen_Click"/>
+                </ScrollViewer>
+            </Grid>            <Grid x:Name="AboutPage" Visibility="Collapsed"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="2"><TextBlock Text="Sobre o SpotiFetch" FontSize="27" FontWeight="Bold"/><TextBlock Text="Música para sua biblioteca" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,20"/><Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="14" Padding="22"><StackPanel><TextBlock Text="SPOTIFETCH" FontSize="21" FontWeight="Bold"/><TextBlock x:Name="AboutVersionText" Text="Beta v1.0.2.1" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,5,0,12"/><TextBlock Text="Player local: reproduza, pause, pule faixas, ajuste o volume, use reprodução aleatória e repetição." Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/><TextBlock Text="Downloads: busque músicas por nome e artista ou importe links e playlists compatíveis do Spotify e YouTube. Acompanhe a fila, progresso, atividade e erros." Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/><TextBlock Text="Biblioteca: organize faixas concluídas por playlist, encontre arquivos e abra músicas no player." Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/><TextBlock Text="Preferências: escolha qualidade, pasta de destino, número de threads, autenticação do YouTube, filtro de versões ao vivo e integração opcional com Discord." Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/><TextBlock Text="Feito com WPF · C#" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,0"/></StackPanel></Border></StackPanel></ScrollViewer></Grid>
+        </Grid>
+        <Border x:Name="MiniPlayerBar" Grid.Column="1" Grid.Row="1" Visibility="Collapsed" Height="100" Margin="0,10,0,0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="12,7">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+                <Grid Grid.Column="0" Grid.RowSpan="2" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Width="50" Height="50" CornerRadius="7" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True" VerticalAlignment="Center"><Grid><TextBlock x:Name="MiniPlayerCoverFallback" Text="♫" Foreground="{StaticResource AccentBrush}" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image x:Name="MiniPlayerCoverImage" Stretch="UniformToFill" Visibility="Collapsed"/></Grid></Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,8,0"><TextBlock x:Name="MiniPlayerTitle" Text="Nenhuma música tocando" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="MiniPlayerArtist" Text="Escolha uma faixa na biblioteca" Foreground="{StaticResource MutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel>
                 </Grid>
-                <Grid Grid.Row="1" Margin="45,2,34,0"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions><TextBlock x:Name="MiniPlayerPositionText" Text="0:00" FontSize="9" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/><Slider x:Name="MiniPlayerSeekSlider" Grid.Column="1" Style="{StaticResource PlayerSeekSliderStyle}" IsMoveToPointEnabled="True" Minimum="0" Maximum="1" Value="0" Height="14" PreviewMouseLeftButtonDown="PlayerSeekStart" PreviewMouseLeftButtonUp="PlayerSeekEnd" PreviewKeyUp="PlayerSeekKeyUp"/><TextBlock x:Name="MiniPlayerDurationText" Grid.Column="2" Text="0:00" FontSize="9" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/></Grid>
+                <Grid Grid.Column="1" Grid.Row="0" VerticalAlignment="Center">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="220">
+                    <Grid Width="220" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <ToggleButton x:Name="MiniPlayerShuffleButton" Grid.Column="0" HorizontalAlignment="Center" Style="{StaticResource MiniPlayerModeButtonStyle}" ToolTip="Reprodução aleatória desativada" Click="PlayerShuffle_Click"><Viewbox Width="15" Height="15" Stretch="Uniform"><Path Data="{StaticResource PlayerShuffleIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox></ToggleButton>
+                        <Button Grid.Column="1" HorizontalAlignment="Center" Style="{StaticResource MiniPlayerControlButtonStyle}" ToolTip="Anterior" Click="PlayerPrevious_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerPreviousIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
+                        <Button x:Name="MiniPlayerPlayPauseButton" Grid.Column="2" HorizontalAlignment="Center" Style="{StaticResource MiniPlayerPlayButtonStyle}" ToolTip="Reproduzir ou pausar" Click="PlayerPlayPause_Click"><Grid Width="16" Height="16"><Viewbox x:Name="MiniPlayerPlayGlyph" Width="15" Height="15" Stretch="Uniform"><Path Data="{StaticResource PlayerPlayIcon}" Fill="#0B131E" Margin="2,0,0,0"/></Viewbox><StackPanel x:Name="MiniPlayerPauseGlyph" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"><Rectangle Width="3.5" Height="14" Fill="#0B131E" RadiusX="1.5" RadiusY="1.5" Margin="0,0,4,0"/><Rectangle Width="3.5" Height="14" Fill="#0B131E" RadiusX="1.5" RadiusY="1.5"/></StackPanel></Grid></Button>
+                        <Button Grid.Column="3" HorizontalAlignment="Center" Style="{StaticResource MiniPlayerControlButtonStyle}" ToolTip="Próxima" Click="PlayerNext_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path Data="{StaticResource PlayerNextIcon}" Fill="{StaticResource TextBrush}"/></Viewbox></Button>
+                        <ToggleButton x:Name="MiniPlayerRepeatButton" Grid.Column="4" HorizontalAlignment="Center" Style="{StaticResource MiniPlayerModeButtonStyle}" ToolTip="Repetição desligada" Click="PlayerRepeat_Click"><Grid Width="18" Height="18"><Viewbox Width="15" Height="15" Stretch="Uniform"><Path Data="{StaticResource PlayerRepeatIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox><Border x:Name="MiniPlayerRepeatOneBadge" Width="9" Height="9" CornerRadius="4.5" Background="{StaticResource SurfaceBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="Collapsed"><TextBlock Text="1" FontSize="6" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Grid></ToggleButton>
+                    </Grid>
+                    </Viewbox>
+                </Grid>
+                <Grid Grid.Column="1" Grid.Row="1" Margin="2,0,2,0"><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions><TextBlock x:Name="MiniPlayerPositionText" Text="0:00" FontSize="9" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/><Slider x:Name="MiniPlayerSeekSlider" Grid.Column="1" Style="{StaticResource PlayerSeekSliderStyle}" IsMoveToPointEnabled="True" Minimum="0" Maximum="1" Value="0" Height="26" VerticalAlignment="Center" PreviewMouseLeftButtonDown="PlayerSeekStart" PreviewMouseLeftButtonUp="PlayerSeekEnd" PreviewKeyUp="PlayerSeekKeyUp"/><TextBlock x:Name="MiniPlayerDurationText" Grid.Column="2" Text="0:00" FontSize="9" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"/></Grid>
+                <StackPanel Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="MiniPlayerMuteButton" Style="{StaticResource MiniPlayerMuteButtonStyle}" ToolTip="Silenciar" Click="PlayerMute_Click"><Viewbox Width="16" Height="16" Stretch="Uniform"><Path x:Name="MiniPlayerVolumeIcon" Data="{StaticResource PlayerVolumeIcon}" Fill="Transparent" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Viewbox></Button>
+                    <Slider x:Name="MiniPlayerVolumeSlider" Style="{StaticResource PlayerVolumeSliderStyle}" IsMoveToPointEnabled="True" Width="92" Minimum="0" Maximum="1" Value="0.8" VerticalAlignment="Center" ValueChanged="PlayerVolume_Changed"/>
+                    <TextBlock x:Name="MiniPlayerVolumeText" Text="80%" Width="34" FontSize="9" Foreground="{StaticResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center" Margin="7,0,8,0"/>
+                    <Button Content="♫" Width="30" Height="30" Padding="4" VerticalAlignment="Center" ToolTip="Abrir player" Click="PlayerOpen_Click"/>
+                </StackPanel>
             </Grid>
         </Border>
         <MediaElement x:Name="PlayerMedia" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"

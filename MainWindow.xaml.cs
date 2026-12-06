@@ -29,6 +29,8 @@ public sealed record PlayerPlaylistOption(string Name, string? DirectoryPath);
 public partial class MainWindow : Window
 {
     private const string DiscordApplicationId = "1566458570340442245";
+    private const long MaxTechnicalLogBytes = 1L * 1024 * 1024;
+    private const long TechnicalLogTrimTargetBytes = 900L * 1024;
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaUseImmersiveDarkModeLegacy = 19;
 
@@ -85,6 +87,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AboutVersionText.Text = $"Beta v{typeof(MainWindow).Assembly.GetName().Version?.ToString(4) ?? "1.0.2.1"}";
         DataContext = this;
         _pauseRelease.TrySetResult(true);
         _navigationButtons = [NavHome, NavDownloads, NavQueue, NavCompleted, NavActivity, NavLogs, NavPlayer, NavSettings, NavAbout];
@@ -99,6 +102,12 @@ public partial class MainWindow : Window
         OutputPathText.Text = _settings.OutputDirectory;
         _tracksView = CollectionViewSource.GetDefaultView(Tracks);
         _tracksView.Filter = FilterDownloadTrack;
+        if (_tracksView is ICollectionViewLiveShaping liveSorting && liveSorting.CanChangeLiveSorting)
+        {
+            liveSorting.LiveSortingProperties.Add(nameof(DownloadTrack.StatusSortKey));
+            liveSorting.LiveSortingProperties.Add(nameof(DownloadTrack.Status));
+            liveSorting.IsLiveSorting = true;
+        }
         DownloadsGrid.ItemsSource = _tracksView;
         ( _settings.Bitrate switch
         {
@@ -330,7 +339,35 @@ public partial class MainWindow : Window
         return Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
     }
 
-    private void PlaylistSearch_TextChanged(object sender, TextChangedEventArgs e) => _tracksView?.Refresh();
+    private void PlaylistSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (PlaylistSearchHint is not null)
+            PlaylistSearchHint.Visibility = string.IsNullOrWhiteSpace(PlaylistSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        _tracksView?.Refresh();
+    }
+
+    private void DownloadsGrid_Sorting(object sender, DataGridSortingEventArgs e)
+    {
+        if (_tracksView is null || string.IsNullOrWhiteSpace(e.Column.SortMemberPath)) return;
+        e.Handled = true;
+        var direction = e.Column.SortDirection == ListSortDirection.Ascending
+            ? ListSortDirection.Descending
+            : ListSortDirection.Ascending;
+        _tracksView.SortDescriptions.Clear();
+        foreach (var column in DownloadsGrid.Columns)
+            column.SortDirection = null;
+
+        if (e.Column.SortMemberPath == nameof(DownloadTrack.StatusSortKey))
+        {
+            _tracksView.SortDescriptions.Add(new SortDescription(nameof(DownloadTrack.StatusSortKey), direction));
+            _tracksView.SortDescriptions.Add(new SortDescription(nameof(DownloadTrack.Status), ListSortDirection.Ascending));
+        }
+        else
+        {
+            _tracksView.SortDescriptions.Add(new SortDescription(e.Column.SortMemberPath, direction));
+        }
+        e.Column.SortDirection = direction;
+    }
 
     private async void ImportTxtButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1092,6 +1129,8 @@ public partial class MainWindow : Window
             button.BorderThickness = new Thickness(active ? 2 : 0, 0, 0, 0);
             button.BorderBrush = active ? (System.Windows.Media.Brush)FindResource("AccentBrush") : System.Windows.Media.Brushes.Transparent;
         }
+        PlayerHelpPopup.IsOpen = false;
+        UpdateMiniPlayerVisibility();
         if (ReferenceEquals(page, QueuePage) || ReferenceEquals(page, CompletedPage)) RefreshTrackLists();
         if (ReferenceEquals(page, PlayerPage)) RefreshPlayerLibrary(scanDisk: true);
     }
@@ -1204,14 +1243,25 @@ public partial class MainWindow : Window
     private bool FilterPlayerTrack(object item)
     {
         if (item is not DownloadTrack track || string.IsNullOrWhiteSpace(_playerSearchQuery)) return true;
-        return new[] { track.Title, track.Artist, track.Album }
-            .Any(value => value.Contains(_playerSearchQuery, StringComparison.CurrentCultureIgnoreCase));
+        var terms = NormalizeSearchText(_playerSearchQuery).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var searchable = NormalizeSearchText($"{track.Title} {track.Artist} {track.Album}");
+        return terms.Length == 0 || terms.All(term => searchable.Contains(term, StringComparison.Ordinal));
     }
 
     private void PlayerSearch_TextChanged(object sender, TextChangedEventArgs e)
     {
         _playerSearchQuery = PlayerSearchBox.Text.Trim();
+        var hasSearchText = !string.IsNullOrEmpty(_playerSearchQuery);
+        PlayerSearchHint.Visibility = hasSearchText ? Visibility.Collapsed : Visibility.Visible;
+        ClearPlayerSearchButton.Visibility = hasSearchText ? Visibility.Visible : Visibility.Collapsed;
+        PlayerSearchBox.Padding = hasSearchText ? new Thickness(0, 0, 30, 0) : new Thickness(0);
         _playerTracksView?.Refresh();
+    }
+
+    private void ClearPlayerSearch_Click(object sender, RoutedEventArgs e)
+    {
+        PlayerSearchBox.Clear();
+        PlayerSearchBox.Focus();
     }
 
     private void PlayerTrackList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1231,12 +1281,12 @@ public partial class MainWindow : Window
         if (ReferenceEquals(_currentPlayerTrack, track) && !_playerPaused) return;
 
         _currentPlayerTrack = track;
+        UpdateMiniPlayerVisibility();
         PlayerCurrentTitle.Text = track.Title;
         PlayerCurrentArtist.Text = track.Artist;
         PlayerCurrentAlbum.Text = string.IsNullOrWhiteSpace(track.Album) ? "" : track.Album;
         MiniPlayerTitle.Text = track.Title;
         MiniPlayerArtist.Text = track.Artist;
-        MiniPlayerBar.Visibility = Visibility.Visible;
         PlayerPositionText.Text = "0:00";
         MiniPlayerPositionText.Text = "0:00";
         PlayerDurationText.Text = track.DurationDisplay == "—" ? "0:00" : track.DurationDisplay;
@@ -1496,6 +1546,16 @@ public partial class MainWindow : Window
     private void PlayerNext_Click(object sender, RoutedEventArgs e) => PlayNextTrack();
     private void PlayerPrevious_Click(object sender, RoutedEventArgs e) => PlayPreviousTrack();
 
+    private void PlayerHelpButton_Click(object sender, RoutedEventArgs e)
+    {
+        PlayerHelpPopup.IsOpen = !PlayerHelpPopup.IsOpen;
+    }
+
+    private void PlayerHelpClose_Click(object sender, RoutedEventArgs e)
+    {
+        PlayerHelpPopup.IsOpen = false;
+    }
+
     private void PlayerShuffle_Click(object sender, RoutedEventArgs e)
     {
         _shuffleEnabled = !_shuffleEnabled;
@@ -1509,11 +1569,17 @@ public partial class MainWindow : Window
     {
         _repeatMode = (_repeatMode + 1) % 3;
         var label = _repeatMode switch { 1 => "Repetir playlist", 2 => "Repetir música", _ => "Repetição desligada" };
-        var icon = _repeatMode == 2 ? "↻¹" : "↻";
-        PlayerRepeatButton.Content = icon;
-        MiniPlayerRepeatButton.Content = icon;
+        PlayerRepeatOneBadge.Visibility = MiniPlayerRepeatOneBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
         PlayerRepeatButton.IsChecked = MiniPlayerRepeatButton.IsChecked = _repeatMode != 0;
         PlayerRepeatButton.ToolTip = MiniPlayerRepeatButton.ToolTip = label;
+    }
+
+    private void UpdateMiniPlayerVisibility()
+    {
+        if (MiniPlayerBar is null) return;
+        MiniPlayerBar.Visibility = _currentPlayerTrack is not null && PlayerPage.Visibility != Visibility.Visible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void PlayerOpen_Click(object sender, RoutedEventArgs e) => ShowPage(PlayerPage, NavPlayer);
@@ -1543,8 +1609,10 @@ public partial class MainWindow : Window
         if (!_playerMuted) _previousPlayerVolume = e.NewValue;
         if (PlayerVolumeIcon is not null)
         {
-            PlayerVolumeIcon.Data = (System.Windows.Media.Geometry)FindResource(_playerMuted ? "PlayerMutedIcon" : "PlayerVolumeIcon");
-            PlayerMuteButton.ToolTip = _playerMuted ? "Restaurar volume" : "Silenciar";
+            var icon = (System.Windows.Media.Geometry)FindResource(_playerMuted ? "PlayerMutedIcon" : "PlayerVolumeIcon");
+            PlayerVolumeIcon.Data = icon;
+            MiniPlayerVolumeIcon.Data = icon;
+            PlayerMuteButton.ToolTip = MiniPlayerMuteButton.ToolTip = _playerMuted ? "Restaurar volume" : "Silenciar";
         }
     }
 
@@ -1627,10 +1695,11 @@ public partial class MainWindow : Window
 
     private void SetPlayerPlayPauseIcon(bool playing)
     {
-        if (PlayerPlayPauseIcon is null) return;
-        PlayerPlayPauseIcon.Data = (System.Windows.Media.Geometry)FindResource(playing ? "PlayerPauseIcon" : "PlayerPlayIcon");
-        MiniPlayerPlayPauseIcon.Data = PlayerPlayPauseIcon.Data;
+        if (PlayerPlayGlyph is null) return;
+        PlayerPlayGlyph.Visibility = MiniPlayerPlayGlyph.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+        PlayerPauseGlyph.Visibility = MiniPlayerPauseGlyph.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
         PlayerPlayPauseButton.ToolTip = playing ? "Pausar · Espaço" : "Reproduzir · Espaço";
+        MiniPlayerPlayPauseButton.ToolTip = PlayerPlayPauseButton.ToolTip;
     }
 
     private static string FormatPlayerTime(TimeSpan value) => value.TotalHours >= 1
@@ -1740,13 +1809,48 @@ public partial class MainWindow : Window
             {
                 var logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpotiFetch", "technical.log");
                 Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
-                File.AppendAllText(logFile, entry + Environment.NewLine + Environment.NewLine);
+                AppendTechnicalLogBounded(logFile, entry + Environment.NewLine + Environment.NewLine);
             }
             catch { }
             DetailedLogsList.Items.Add(entry);
             if (DetailedLogsList.Items.Count > 300) DetailedLogsList.Items.RemoveAt(0);
             DetailedLogsList.ScrollIntoView(entry);
         }, DispatcherPriority.Background);
+    }
+
+    private static void AppendTechnicalLogBounded(string logFile, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        using (var stream = new FileStream(logFile, FileMode.Append, FileAccess.Write, FileShare.Read))
+            stream.Write(bytes, 0, bytes.Length);
+
+        var fileLength = new FileInfo(logFile).Length;
+        if (fileLength <= MaxTechnicalLogBytes) return;
+
+        var targetLength = Math.Min(TechnicalLogTrimTargetBytes, MaxTechnicalLogBytes - Math.Min(bytes.LongLength, MaxTechnicalLogBytes / 2));
+        var startPosition = Math.Max(0, fileLength - targetLength);
+        var temporaryPath = logFile + ".trim";
+        try
+        {
+            using (var source = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                source.Position = startPosition;
+                if (startPosition > 0)
+                {
+                    int value;
+                    while ((value = source.ReadByte()) != -1 && value != '\n') { }
+                }
+
+                using var destination = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                source.CopyTo(destination);
+            }
+
+            File.Move(temporaryPath, logFile, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
     }
 
     private void WorkersPreset_Checked(object sender, RoutedEventArgs e)

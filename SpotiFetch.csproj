@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SpotiFetch</RootNamespace>
     <AssemblyName>SpotiFetch</AssemblyName>
+    <!-- Atualize este valor para mudar a versão exibida na página Sobre. -->
+    <Version>1.0.2.1</Version>
     <!-- ADICIONE ESTAS DUAS LINHAS AQUI: -->
     <AssemblyTitle>SpotiFetch</AssemblyTitle>
     <Product>SpotiFetch</Product>

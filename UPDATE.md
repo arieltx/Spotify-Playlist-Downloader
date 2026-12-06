@@ -1,6 +1,24 @@
-# SpotiFetch v1.0.2 — Update Notes / Notas da Atualização
+# SpotiFetch — Update Notes / Notas da Atualização
 
-## Português
+## SpotiFetch v1.0.2.1 — Player e interface / Player and UI
+
+### Português
+
+- Player aprimorado: controles refinados e avanço automático de faixas.
+- Biblioteca baixada: busca, seletor de playlists e capas refinados.
+- Downloads e fila: indicadores de ordenação e rolagem no tema escuro.
+- Logs técnicos limitados a 1 MB, descartando as entradas mais antigas.
+
+### English
+
+- Improved player controls and automatic track advance.
+- Refined the downloaded library search, playlist selector, and artwork display.
+- Added sort indicators and dark styling to download and queue tables and scrollbars.
+- Capped technical logs at 1 MB, discarding the oldest entries.
+
+## v1.0.2 — Update Notes / Notas da Atualização
+
+### Português
 
 ### Busca e downloads
 
@@ -46,7 +64,7 @@
 - A permissão NTFS da opção 4 não altera o Acesso controlado a pastas do Defender. Se esse recurso bloquear o app, a autorização deve ser feita manualmente na Segurança do Windows.
 - Capa de mídia depende de a fonte oferecer uma imagem ou de o MP3 conter capa embutida.
 
-## English
+### English
 
 ### Search and downloads
 

@@ -109,8 +109,12 @@ public sealed class DownloadTrack : INotifyPropertyChanged
             if (_isError == value) return;
             _isError = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusSortKey));
         }
     }
+
+    // Ascending order deliberately puts failed tracks before active or finished tracks.
+    public int StatusSortKey => IsError ? 0 : 1;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
