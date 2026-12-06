@@ -36,10 +36,12 @@ public partial class MainWindow : Window
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
 
     private static readonly HttpClient ArtworkHttp = new();
+    private static readonly SemaphoreSlim ArtworkCacheLock = new(1, 1);
     public ObservableCollection<DownloadTrack> Tracks { get; } = [];
     public ObservableCollection<DownloadTrack> CompletedHistory { get; } = [];
     public ObservableCollection<PlayerPlaylistOption> PlayerPlaylists { get; } = [];
     public ObservableCollection<DownloadTrack> PlayerTracks { get; } = [];
+    private ICollectionView? _tracksView;
     private ICollectionView? _playerTracksView;
 
     private readonly UserSettings _settings;
@@ -54,6 +56,7 @@ public partial class MainWindow : Window
     private int _activeDownloads;
     private readonly List<string> _recentLogs = [];
     private readonly List<string> _technicalLogs = [];
+    private readonly Dictionary<string, DownloadTrack> _playerLibraryIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly Button[] _navigationButtons;
     private readonly DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly object _pauseLock = new();
@@ -71,6 +74,9 @@ public partial class MainWindow : Window
     private bool _shuffleEnabled;
     private int _repeatMode;
     private string _playerSearchQuery = "";
+    private int _playerLibraryScanRunning;
+    private DateTime _lastPlayerLibraryScanUtc = DateTime.MinValue;
+    private string _lastPlayerLibraryScanDirectory = "";
     private double _previousPlayerVolume = 0.8;
     private SystemMediaTransportControls? _systemMediaControls;
     private static string HistoryFilePath => Path.Combine(
@@ -91,6 +97,9 @@ public partial class MainWindow : Window
             DetailedLogsList.Items.Add(line);
         }
         OutputPathText.Text = _settings.OutputDirectory;
+        _tracksView = CollectionViewSource.GetDefaultView(Tracks);
+        _tracksView.Filter = FilterDownloadTrack;
+        DownloadsGrid.ItemsSource = _tracksView;
         ( _settings.Bitrate switch
         {
             "256" => Quality256,
@@ -123,7 +132,7 @@ public partial class MainWindow : Window
         _playerTracksView = CollectionViewSource.GetDefaultView(PlayerTracks);
         _playerTracksView.Filter = FilterPlayerTrack;
         PlayerTrackList.ItemsSource = _playerTracksView;
-        RefreshPlayerLibrary();
+        RefreshPlayerLibrary(scanDisk: true);
         _playerTimer.Tick += PlayerTimer_Tick;
         _playerTimer.Start();
         ShowPage(HomePage, NavHome);
@@ -243,19 +252,13 @@ public partial class MainWindow : Window
             updater.MusicProperties.Title = track.Title;
             updater.MusicProperties.Artist = string.IsNullOrWhiteSpace(track.Artist) ? "Artista desconhecido" : track.Artist;
             updater.MusicProperties.AlbumTitle = track.Album ?? "";
+            if (ReferenceEquals(_currentPlayerTrack, track)) updater.Update();
 
-            if (Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artworkUri) && artworkUri.Scheme == Uri.UriSchemeHttps)
+            var artworkPath = await GetArtworkFilePathAsync(track);
+            if (!string.IsNullOrWhiteSpace(artworkPath) && ReferenceEquals(_currentPlayerTrack, track))
             {
-                var artworkDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpotiFetch", "Artwork");
-                Directory.CreateDirectory(artworkDirectory);
-                var artworkPath = Path.Combine(artworkDirectory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(artworkUri.AbsoluteUri))) + ".jpg");
-                if (!File.Exists(artworkPath))
-                {
-                    var imageBytes = await ArtworkHttp.GetByteArrayAsync(artworkUri);
-                    await File.WriteAllBytesAsync(artworkPath, imageBytes);
-                }
-                if (!ReferenceEquals(_currentPlayerTrack, track)) return;
                 var artworkFile = await StorageFile.GetFileFromPathAsync(artworkPath);
+                if (!ReferenceEquals(_currentPlayerTrack, track)) return;
                 updater.Thumbnail = RandomAccessStreamReference.CreateFromFile(artworkFile);
             }
             if (ReferenceEquals(_currentPlayerTrack, track)) updater.Update();
@@ -306,6 +309,29 @@ public partial class MainWindow : Window
     private void InputBox_TextChanged(object sender, TextChangedEventArgs e) =>
         InputHint.Visibility = string.IsNullOrEmpty(InputBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
+    private bool FilterDownloadTrack(object item)
+    {
+        if (item is not DownloadTrack track || string.IsNullOrWhiteSpace(PlaylistSearchBox?.Text)) return true;
+        var queryTerms = NormalizeSearchText(PlaylistSearchBox.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (queryTerms.Length == 0) return true;
+        var searchable = NormalizeSearchText($"{track.Title} {track.Artist} {track.Album}");
+        return queryTerms.All(term => searchable.Contains(term, StringComparison.Ordinal));
+    }
+
+    private static string NormalizeSearchText(string value)
+    {
+        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var character in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
+            builder.Append(char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : ' ');
+        }
+        return Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
+    }
+
+    private void PlaylistSearch_TextChanged(object sender, TextChangedEventArgs e) => _tracksView?.Refresh();
+
     private async void ImportTxtButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
@@ -321,6 +347,7 @@ public partial class MainWindow : Window
         _currentOutputDirectory = _settings.OutputDirectory;
         _operationCancellation = new CancellationTokenSource();
         var token = _operationCancellation.Token;
+        PlaylistSearchBox.Clear();
         Tracks.Clear();
         ResetPlaylistArtwork();
         try
@@ -398,6 +425,7 @@ public partial class MainWindow : Window
         SetBusy(true);
         _operationCancellation = new CancellationTokenSource();
         var token = _operationCancellation.Token;
+        PlaylistSearchBox.Clear();
         Tracks.Clear();
         ResetPlaylistArtwork();
         OverallProgress.Value = 0;
@@ -419,28 +447,49 @@ public partial class MainWindow : Window
                     AddLog($"Playlist será salva em: {outputDirectory}");
                 }
             }
+            else if (Uri.TryCreate(input, UriKind.Absolute, out var youtubeUri) && IsYouTubeLink(youtubeUri))
+            {
+                StatusText.Text = "●  LENDO LINK DO YOUTUBE";
+                AddLog($"Lendo vídeo ou playlist do YouTube: {input}");
+                var collection = await _downloader.ResolveYouTubeInputAsync(input, token, _settings.UseChromeCookies);
+                sourceName = collection.Name;
+                queue = collection.Tracks;
+                if (collection.IsPlaylist)
+                {
+                    outputDirectory = Path.Combine(_settings.OutputDirectory, CreateSafeFolderName(sourceName));
+                    AddLog($"Playlist do YouTube será salva em: {outputDirectory}");
+                }
+            }
             else if (Uri.TryCreate(input, UriKind.Absolute, out var mediaUri) &&
                      mediaUri.Scheme is "https" or "http")
             {
-                sourceName = "Link de áudio";
-                queue = [new DownloadTrack
-                {
-                    Number = 1,
-                    Title = "Áudio vinculado",
-                    Artist = "",
-                    SourceUrl = mediaUri.ToString()
-                }];
+                StatusText.Text = "●  LENDO METADADOS DO LINK";
+                var linkedTrack = await _downloader.ResolveMediaLinkAsync(input, token, _settings.UseChromeCookies);
+                sourceName = linkedTrack.Title;
+                queue = [linkedTrack];
             }
             else
             {
                 sourceName = "Busca";
                 var pieces = input.Split(" - ", 2, StringSplitOptions.TrimEntries);
-                queue = [new DownloadTrack
+                var queryTrack = new DownloadTrack
                 {
                     Number = 1,
                     Title = pieces[0],
                     Artist = pieces.Length > 1 ? pieces[1] : "",
-                }];
+                };
+                StatusText.Text = "●  BUSCANDO OPÇÕES";
+                var candidates = await _downloader.SearchCandidatesAsync(
+                    queryTrack, token, _settings.UseChromeCookies, _settings.AvoidLiveTracks,
+                    message => StatusText.Text = $"●  {message.ToUpperInvariant()}");
+                var picker = new VideoResultPickerWindow(input, candidates) { Owner = this };
+                if (picker.ShowDialog() != true || picker.SelectedTrack is null)
+                {
+                    StatusText.Text = "●  PRONTO";
+                    AddLog("Seleção de resultado cancelada.");
+                    return;
+                }
+                queue = [picker.SelectedTrack];
             }
 
             foreach (var track in queue) Tracks.Add(track);
@@ -483,13 +532,15 @@ public partial class MainWindow : Window
         string? outputDirectory = null)
     {
         outputDirectory ??= _settings.OutputDirectory;
-        try { Directory.CreateDirectory(outputDirectory); }
+        try { ProbeWritableDirectory(outputDirectory); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             throw new InvalidOperationException(
-                $"O Windows não permitiu gravar na pasta de saída:\n{outputDirectory}\n\n" +
-                "Escolha outra pasta em Configurações ou permita o SpotiFetch no Acesso controlado a pastas do Windows.", ex);
+                $"O Windows bloqueou a gravação na pasta de saída padrão:\n{outputDirectory}\n\n" +
+                "A pasta configurada não foi alterada. Execute build.bat e escolha 4 para ajustar a permissão NTFS desta pasta. " +
+                "Se o Acesso controlado a pastas estiver bloqueando o executável, autorize o SpotiFetch na Segurança do Windows.", ex);
         }
+        _currentOutputDirectory = outputDirectory;
         var workerCount = Math.Clamp(_settings.MaxWorkers, 1, 32);
         DetailBitrateSummary.Text = $"{_settings.Bitrate} kbps";
         _activeDownloads = 0;
@@ -557,6 +608,19 @@ public partial class MainWindow : Window
                     }), _settings.AvoidLiveTracks);
                 await OnUiAsync(() =>
                 {
+                    if (!string.IsNullOrWhiteSpace(track.MetadataWarning) || !string.IsNullOrWhiteSpace(track.StorageWarning))
+                    {
+                        if (!string.IsNullOrWhiteSpace(track.MetadataWarning))
+                        {
+                            AddLog($"Aviso de metadados em {track.Title}: {track.MetadataWarning}");
+                            AddTechnicalLog($"Metadados incompletos em {track.Title}: {track.MetadataWarning}");
+                        }
+                        if (!string.IsNullOrWhiteSpace(track.StorageWarning))
+                        {
+                            AddLog($"Aviso ao salvar {track.Title}: {track.StorageWarning}");
+                            AddTechnicalLog($"Pasta de saída recusou o arquivo de {track.Title}: {track.StorageWarning}");
+                        }
+                    }
                     track.Status = "Concluído"; track.Progress = 100; track.Speed = "—";
                     AddCompletedHistory(track);
                     UpdateAggregateSpeed(queue); UpdateQueueSummary(queue); UpdateOverallProgress(queue);
@@ -607,6 +671,24 @@ public partial class MainWindow : Window
             throw;
         }
         AddLog("Fila finalizada.");
+    }
+
+    private static void ProbeWritableDirectory(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var probe = Path.Combine(directory, $".spotifetch-write-check-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.WriteByte(0);
+            stream.Flush(flushToDisk: true);
+        }
+        finally
+        {
+            try { if (File.Exists(probe)) File.Delete(probe); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private async Task SetPlaylistArtworkAsync(string? artworkUrl)
@@ -722,6 +804,14 @@ public partial class MainWindow : Window
         return uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Any(segment => segment.Equals("playlist", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool IsYouTubeLink(Uri uri) =>
+        (uri.Scheme is "https" or "http") &&
+        (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("youtube-nocookie.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".youtube-nocookie.com", StringComparison.OrdinalIgnoreCase));
 
     private static string CreateSafeFolderName(string name)
     {
@@ -1003,14 +1093,18 @@ public partial class MainWindow : Window
             button.BorderBrush = active ? (System.Windows.Media.Brush)FindResource("AccentBrush") : System.Windows.Media.Brushes.Transparent;
         }
         if (ReferenceEquals(page, QueuePage) || ReferenceEquals(page, CompletedPage)) RefreshTrackLists();
-        if (ReferenceEquals(page, PlayerPage)) RefreshPlayerLibrary();
+        if (ReferenceEquals(page, PlayerPage)) RefreshPlayerLibrary(scanDisk: true);
     }
 
-    private void RefreshPlayerLibrary()
+    private void RefreshPlayerLibrary(bool scanDisk = false)
     {
         if (PlayerPlaylistSelector is null) return;
+        foreach (var track in CompletedHistory)
+            if (!string.IsNullOrWhiteSpace(track.FilePath) && File.Exists(track.FilePath))
+                _playerLibraryIndex[track.FilePath] = track;
+
         var previousDirectory = (PlayerPlaylistSelector.SelectedItem as PlayerPlaylistOption)?.DirectoryPath;
-        var available = CompletedHistory
+        var available = _playerLibraryIndex.Values
             .Where(track => !string.IsNullOrWhiteSpace(track.FilePath) && File.Exists(track.FilePath))
             .ToList();
         var directories = available
@@ -1040,12 +1134,51 @@ public partial class MainWindow : Window
             UpdatePlayerTrackList(selected.DirectoryPath, available);
         }
         finally { _refreshingPlayerLibrary = false; }
+        if (scanDisk) _ = ReconcilePlayerLibraryAsync();
+    }
+
+    private async Task ReconcilePlayerLibraryAsync()
+    {
+        var scanDirectory = _settings.OutputDirectory;
+        if (string.Equals(scanDirectory, _lastPlayerLibraryScanDirectory, StringComparison.OrdinalIgnoreCase) &&
+            DateTime.UtcNow - _lastPlayerLibraryScanUtc < TimeSpan.FromSeconds(20) ||
+            Interlocked.CompareExchange(ref _playerLibraryScanRunning, 1, 0) != 0)
+            return;
+
+        _lastPlayerLibraryScanUtc = DateTime.UtcNow;
+        _lastPlayerLibraryScanDirectory = scanDirectory;
+        try
+        {
+            var scanned = await Task.Run(() => PlayerLibraryScanner.Scan(scanDirectory));
+            await Dispatcher.InvokeAsync(() =>
+            {
+                var added = 0;
+                foreach (var track in scanned)
+                {
+                    if (string.IsNullOrWhiteSpace(track.FilePath) || _playerLibraryIndex.ContainsKey(track.FilePath)) continue;
+                    _playerLibraryIndex.Add(track.FilePath, track);
+                    added++;
+                }
+
+                if (added == 0) return;
+                AddLog($"Biblioteca do player atualizada: {added} arquivo(s) encontrado(s) na pasta de músicas.");
+                RefreshPlayerLibrary();
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await Dispatcher.InvokeAsync(() => AddTechnicalLog($"Falha ao conferir a biblioteca do player: {ex.Message}"));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _playerLibraryScanRunning, 0);
+        }
     }
 
     private void PlayerPlaylist_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshingPlayerLibrary || PlayerPlaylistSelector.SelectedItem is not PlayerPlaylistOption selected) return;
-        var available = CompletedHistory
+        var available = _playerLibraryIndex.Values
             .Where(track => !string.IsNullOrWhiteSpace(track.FilePath) && File.Exists(track.FilePath))
             .ToList();
         _refreshingPlayerLibrary = true;
@@ -1128,11 +1261,11 @@ public partial class MainWindow : Window
         MiniPlayerCoverImage.Source = null;
         MiniPlayerCoverImage.Visibility = Visibility.Collapsed;
         MiniPlayerCoverFallback.Visibility = Visibility.Visible;
-        if (!Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
         try
         {
-            var data = await ArtworkHttp.GetByteArrayAsync(uri);
-            using var stream = new MemoryStream(data);
+            var artworkPath = await GetArtworkFilePathAsync(track);
+            if (string.IsNullOrWhiteSpace(artworkPath)) return;
+            using var stream = File.OpenRead(artworkPath);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -1148,6 +1281,122 @@ public partial class MainWindow : Window
             MiniPlayerCoverFallback.Visibility = Visibility.Collapsed;
         }
         catch { /* A capa é opcional; a música local deve tocar mesmo sem rede. */ }
+    }
+
+    private static async Task<string?> GetArtworkFilePathAsync(DownloadTrack track)
+    {
+        Uri? artworkUri = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var parsedUri) &&
+                          parsedUri.Scheme == Uri.UriSchemeHttps ? parsedUri : null;
+        var fileStamp = "";
+        if (artworkUri is null && !string.IsNullOrWhiteSpace(track.FilePath))
+        {
+            try
+            {
+                var file = new FileInfo(track.FilePath);
+                if (file.Exists) fileStamp = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+            }
+            catch (IOException) { }
+        }
+        if (artworkUri is null && fileStamp.Length == 0) return null;
+
+        var cacheKey = artworkUri?.AbsoluteUri ?? fileStamp;
+        var artworkDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpotiFetch", "Artwork");
+        var artworkPath = Path.Combine(artworkDirectory,
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey))) + ".jpg");
+        if (File.Exists(artworkPath) && new FileInfo(artworkPath).Length > 0) return artworkPath;
+
+        await ArtworkCacheLock.WaitAsync();
+        try
+        {
+            if (File.Exists(artworkPath) && new FileInfo(artworkPath).Length > 0) return artworkPath;
+            Directory.CreateDirectory(artworkDirectory);
+
+            if (artworkUri is not null)
+            {
+                try
+                {
+                    var imageBytes = await ArtworkHttp.GetByteArrayAsync(artworkUri);
+                    var temporaryPath = Path.Combine(artworkDirectory, $".{Guid.NewGuid():N}.jpg");
+                    await File.WriteAllBytesAsync(temporaryPath, imageBytes);
+                    if (IsReadableArtwork(temporaryPath))
+                    {
+                        File.Move(temporaryPath, artworkPath, overwrite: true);
+                        return artworkPath;
+                    }
+                    File.Delete(temporaryPath);
+                }
+                catch (HttpRequestException) { }
+                catch (IOException) { }
+            }
+
+            if (string.IsNullOrWhiteSpace(track.FilePath) || !File.Exists(track.FilePath)) return null;
+            var ffmpeg = FindFfmpegForArtwork();
+            if (ffmpeg is null) return null;
+
+            var extractedPath = Path.Combine(artworkDirectory, $".{Guid.NewGuid():N}.jpg");
+            try
+            {
+                var start = new ProcessStartInfo
+                {
+                    FileName = ffmpeg, UseShellExecute = false, RedirectStandardOutput = true,
+                    RedirectStandardError = true, CreateNoWindow = true
+                };
+                foreach (var arg in new[] { "-v", "error", "-y", "-i", track.FilePath, "-map", "0:v:0", "-frames:v", "1", "-f", "image2", extractedPath })
+                    start.ArgumentList.Add(arg);
+                using var process = new Process { StartInfo = start };
+                process.Start();
+                var stdout = process.StandardOutput.ReadToEndAsync();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+                await stdout;
+                await stderr;
+                if (process.ExitCode == 0 && File.Exists(extractedPath) && IsReadableArtwork(extractedPath))
+                {
+                    File.Move(extractedPath, artworkPath, overwrite: true);
+                    return artworkPath;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Embedded album art is optional; never let an extraction failure affect playback.
+            }
+            finally
+            {
+                try { if (File.Exists(extractedPath)) File.Delete(extractedPath); }
+                catch (IOException) { }
+            }
+            return null;
+        }
+        finally { ArtworkCacheLock.Release(); }
+    }
+
+    private static bool IsReadableArtwork(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image.PixelWidth > 0 && image.PixelHeight > 0;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or System.Windows.Markup.XamlParseException)
+        {
+            return false;
+        }
+    }
+
+    private static string? FindFfmpegForArtwork()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe"),
+            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory, "ffmpeg.exe")
+        };
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     private void TogglePlayerPlayback()
@@ -1418,6 +1667,7 @@ public partial class MainWindow : Window
     private void AddCompletedHistory(DownloadTrack track)
     {
         if (string.IsNullOrWhiteSpace(track.FilePath)) return;
+        _playerLibraryIndex[track.FilePath] = track;
         var previous = CompletedHistory.FirstOrDefault(item =>
             string.Equals(item.FilePath, track.FilePath, StringComparison.OrdinalIgnoreCase));
         if (previous is not null) CompletedHistory.Remove(previous);

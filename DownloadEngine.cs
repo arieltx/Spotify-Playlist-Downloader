@@ -9,9 +9,177 @@ using System.Text;
 
 namespace SpotiFetch;
 
+public sealed record VideoSearchCandidate(DownloadTrack Track, double MatchScore, bool IsLive)
+{
+    public string MatchDisplay => $"{Math.Clamp(MatchScore, 0, 1):P0}";
+    public string VersionDisplay => IsLive ? "Marcada ao vivo" : "Sem marcador ao vivo";
+}
+public sealed record YouTubeCollection(string Name, List<DownloadTrack> Tracks, bool IsPlaylist);
+
 public sealed class DownloadEngine
 {
     private static readonly HttpClient Http = new();
+
+    public async Task<List<VideoSearchCandidate>> SearchCandidatesAsync(
+        DownloadTrack queryTrack, CancellationToken token, bool useChromeCookies = false,
+        bool avoidLiveTracks = true, Action<string>? statusChanged = null)
+    {
+        var ytdlp = FindExecutable("yt-dlp.exe", "yt-dlp")
+            ?? throw new FileNotFoundException("yt-dlp.exe não foi encontrado. Coloque-o junto do aplicativo ou adicione-o ao PATH.");
+        var query = string.Join(" ", new[] { queryTrack.Title, queryTrack.Artist }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        if (string.IsNullOrWhiteSpace(query)) throw new InvalidOperationException("Digite o nome da música ou artista para pesquisar.");
+
+        statusChanged?.Invoke("Buscando opções de áudio");
+        var start = CreateYtDlpStartInfo(ytdlp);
+        AddSearchOptions(start, useChromeCookies);
+        start.ArgumentList.Add($"ytsearch20:{query}");
+        var (exitCode, json, diagnostic) = await RunJsonProcessAsync(start, token);
+        if (exitCode != 0 && useChromeCookies && IsChromeCookieCopyError(diagnostic))
+        {
+            statusChanged?.Invoke("Tentando pesquisar sem os cookies do Chrome");
+            start = CreateYtDlpStartInfo(ytdlp);
+            AddSearchOptions(start, false);
+            start.ArgumentList.Add($"ytsearch20:{query}");
+            (exitCode, json, diagnostic) = await RunJsonProcessAsync(start, token);
+        }
+        if (exitCode != 0) throw new InvalidOperationException(FormatYtDlpError(diagnostic));
+
+        using var document = JsonDocument.Parse(json);
+        var entries = document.RootElement.TryGetProperty("entries", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToArray()
+            : Array.Empty<JsonElement>();
+        var candidates = entries
+            .Where(entry => !avoidLiveTracks || !IsLiveCandidate(entry))
+            .Select(entry => BuildCandidate(entry, queryTrack))
+            .Where(candidate => candidate is not null)
+            .Cast<VideoSearchCandidate>()
+            .OrderByDescending(candidate => candidate.MatchScore)
+            .ToList();
+        if (candidates.Count == 0 && avoidLiveTracks && entries.Length > 0)
+            throw new InvalidOperationException("Só encontrei opções identificadas como ao vivo. Desative 'Evitar versões ao vivo' para vê-las.");
+        if (candidates.Count == 0)
+            throw new InvalidOperationException($"Não encontrei resultados para: {query}");
+        return candidates;
+    }
+
+    public async Task<YouTubeCollection> ResolveYouTubeInputAsync(
+        string url, CancellationToken token, bool useChromeCookies = false)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || !IsYouTubeHost(uri.Host))
+            throw new InvalidOperationException("Informe um link válido do YouTube ou YouTube Music.");
+        var ytdlp = FindExecutable("yt-dlp.exe", "yt-dlp")
+            ?? throw new FileNotFoundException("yt-dlp.exe não foi encontrado. Coloque-o junto do aplicativo ou adicione-o ao PATH.");
+        var start = CreateYtDlpStartInfo(ytdlp);
+        foreach (var arg in new[] { "--dump-single-json", "--flat-playlist", "--skip-download", "--no-warnings", "--quiet" })
+            start.ArgumentList.Add(arg);
+        if (useChromeCookies) AddCookies(start);
+        start.ArgumentList.Add(uri.ToString());
+        var (exitCode, json, diagnostic) = await RunJsonProcessAsync(start, token);
+        if (exitCode != 0 && useChromeCookies && IsChromeCookieCopyError(diagnostic))
+        {
+            start = CreateYtDlpStartInfo(ytdlp);
+            foreach (var arg in new[] { "--dump-single-json", "--flat-playlist", "--skip-download", "--no-warnings", "--quiet" })
+                start.ArgumentList.Add(arg);
+            start.ArgumentList.Add(uri.ToString());
+            (exitCode, json, diagnostic) = await RunJsonProcessAsync(start, token);
+        }
+        if (exitCode != 0) throw new InvalidOperationException(FormatYtDlpError(diagnostic));
+
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var isPlaylist = root.TryGetProperty("_type", out var type) && type.ValueKind == JsonValueKind.String &&
+                         type.GetString() is "playlist" or "multi_video";
+        var name = ReadJsonString(root, "title") ?? (isPlaylist ? "Playlist do YouTube" : "Vídeo do YouTube");
+        var tracks = new List<DownloadTrack>();
+        if (root.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in entries.EnumerateArray())
+            {
+                token.ThrowIfCancellationRequested();
+                if (entry.ValueKind != JsonValueKind.Object) continue;
+                var track = BuildYouTubeTrack(entry, tracks.Count + 1);
+                if (track is not null) tracks.Add(track);
+            }
+            if (isPlaylist && root.TryGetProperty("playlist_count", out var countValue) &&
+                countValue.TryGetInt32(out var expectedCount) && expectedCount > tracks.Count)
+                throw new InvalidOperationException($"O YouTube informou {expectedCount} itens, mas só {tracks.Count} puderam ser lidos. A playlist não foi carregada parcialmente.");
+        }
+        else
+        {
+            var track = BuildYouTubeTrack(root, 1);
+            if (track is not null) tracks.Add(track);
+        }
+        if (tracks.Count == 0) throw new InvalidOperationException("O link do YouTube não retornou faixas disponíveis.");
+        return new YouTubeCollection(name, tracks, isPlaylist);
+    }
+
+    public async Task<DownloadTrack> ResolveMediaLinkAsync(
+        string url, CancellationToken token, bool useChromeCookies = false)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            throw new InvalidOperationException("O link precisa começar com http:// ou https://.");
+
+        var fallbackTitle = Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath)).Trim();
+        if (string.IsNullOrWhiteSpace(fallbackTitle)) fallbackTitle = "Áudio vinculado";
+        var fallback = new DownloadTrack
+        {
+            Number = 1,
+            Title = fallbackTitle,
+            Artist = "",
+            SourceUrl = uri.ToString()
+        };
+
+        var ytdlp = FindExecutable("yt-dlp.exe", "yt-dlp");
+        if (ytdlp is null) return fallback;
+
+        try
+        {
+            ProcessStartInfo CreateInfo(bool includeCookies)
+            {
+                var start = CreateYtDlpStartInfo(ytdlp);
+                foreach (var arg in new[] { "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings", "--quiet" })
+                    start.ArgumentList.Add(arg);
+                if (includeCookies) AddCookies(start);
+                start.ArgumentList.Add(uri.ToString());
+                return start;
+            }
+
+            var (exitCode, json, diagnostic) = await RunJsonProcessAsync(CreateInfo(useChromeCookies), token);
+            if (exitCode != 0 && useChromeCookies && IsChromeCookieCopyError(diagnostic))
+                (exitCode, json, diagnostic) = await RunJsonProcessAsync(CreateInfo(includeCookies: false), token);
+            if (exitCode != 0 || string.IsNullOrWhiteSpace(json)) return fallback;
+
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            var title = FirstJsonString(root, "track", "title");
+            var artist = FirstJsonString(root, "artist", "creator", "uploader", "channel") ?? "";
+            var album = ReadJsonString(root, "album") ?? "";
+            var artwork = ReadJsonString(root, "thumbnail");
+            if (string.IsNullOrWhiteSpace(artwork) && root.TryGetProperty("thumbnails", out var thumbnails) && thumbnails.ValueKind == JsonValueKind.Array)
+                artwork = thumbnails.EnumerateArray().Select(item => ReadJsonString(item, "url"))
+                    .LastOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            var duration = root.TryGetProperty("duration", out var durationValue) &&
+                           durationValue.ValueKind == JsonValueKind.Number && durationValue.TryGetDouble(out var seconds) && seconds > 0
+                ? seconds : (double?)null;
+
+            return new DownloadTrack
+            {
+                Number = 1,
+                Title = string.IsNullOrWhiteSpace(title) ? fallback.Title : title.Trim(),
+                Artist = artist.Trim(),
+                Album = album,
+                ArtworkUrl = artwork,
+                SourceUrl = uri.ToString(),
+                DurationSeconds = duration
+            };
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Metadata lookup is best-effort: retain the user's original URL so a supported direct link can still download.
+            return fallback;
+        }
+    }
 
     public async Task DownloadAsync(
         DownloadTrack track,
@@ -43,6 +211,7 @@ public sealed class DownloadEngine
         var workDirectory = Path.Combine(workRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workRoot);
         Directory.CreateDirectory(workDirectory);
+        var preserveWorkDirectory = false;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -94,9 +263,22 @@ public sealed class DownloadEngine
             if (!File.Exists(audioPath))
                 throw new InvalidOperationException("O download terminou, mas o arquivo MP3 não foi gerado.");
             statusChanged?.Invoke("Convertendo e aplicando tags");
-            await ApplyTagsAsync(ffmpeg, audioPath, track, cancellationToken);
+            track.MetadataWarning = await ApplyTagsAsync(ffmpeg, audioPath, track, cancellationToken) ?? "";
             cancellationToken.ThrowIfCancellationRequested();
-            var finalPath = MoveToAvailableFileName(audioPath, outputDirectory, fileName);
+            string finalPath;
+            try
+            {
+                finalPath = MoveToAvailableFileName(audioPath, outputDirectory, fileName, out var storageWarning);
+                track.StorageWarning = storageWarning ?? "";
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                preserveWorkDirectory = true;
+                throw new InvalidOperationException(
+                    $"O áudio foi baixado, mas o Windows não permitiu salvá-lo em:\n{outputDirectory}\n\n" +
+                    $"O arquivo temporário foi preservado em:\n{audioPath}\n\n" +
+                    "Escolha outra pasta em Configurações ou permita o SpotiFetch no Acesso controlado a pastas do Windows.", ex);
+            }
             track.FileSizeBytes = new FileInfo(finalPath).Length;
             track.FilePath = finalPath;
             track.CompletedAt = DateTime.Now;
@@ -104,7 +286,10 @@ public sealed class DownloadEngine
         }
         finally
         {
-            await CleanupWorkDirectoryAsync(workDirectory, statusChanged);
+            if (preserveWorkDirectory)
+                statusChanged?.Invoke($"Arquivo temporário preservado para recuperação: {workDirectory}");
+            else
+                await CleanupWorkDirectoryAsync(workDirectory, statusChanged);
         }
     }
 
@@ -164,34 +349,31 @@ public sealed class DownloadEngine
     private static bool IsChromeCookieCopyError(string detail) =>
         detail.Contains("Could not copy Chrome cookie database", StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<string> FindBestVideoAsync(
-        string ytdlp, DownloadTrack track, CancellationToken token, Action<string>? statusChanged,
-        bool useChromeCookies, bool avoidLiveTracks)
+    private static ProcessStartInfo CreateYtDlpStartInfo(string executable) => new()
     {
-        statusChanged?.Invoke("Procurando a melhor correspondência de áudio");
-        var query = string.Join(" ", new[] { track.Title, track.Artist }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        var start = new ProcessStartInfo
-        {
-            FileName = ytdlp, UseShellExecute = false, RedirectStandardOutput = true,
-            RedirectStandardError = true, CreateNoWindow = true
-        };
-        foreach (var arg in new[]
-        {
-            "--dump-single-json", "--flat-playlist", "--skip-download", "--no-warnings", "--quiet",
-            "--retry-sleep", "http:2"
-        })
-            start.ArgumentList.Add(arg);
-        if (useChromeCookies)
-        {
-            start.ArgumentList.Add("--cookies-from-browser");
-            start.ArgumentList.Add("chrome");
-        }
-        start.ArgumentList.Add($"ytsearch{(avoidLiveTracks ? 10 : 5)}:{query}");
+        FileName = executable, UseShellExecute = false, RedirectStandardOutput = true,
+        RedirectStandardError = true, CreateNoWindow = true
+    };
 
+    private static void AddSearchOptions(ProcessStartInfo start, bool useCookies)
+    {
+        foreach (var arg in new[] { "--dump-single-json", "--flat-playlist", "--skip-download", "--no-warnings", "--quiet" })
+            start.ArgumentList.Add(arg);
+        if (useCookies) AddCookies(start);
+    }
+
+    private static void AddCookies(ProcessStartInfo start)
+    {
+        start.ArgumentList.Add("--cookies-from-browser");
+        start.ArgumentList.Add("chrome");
+    }
+
+    private static async Task<(int ExitCode, string Output, string Diagnostic)> RunJsonProcessAsync(
+        ProcessStartInfo start, CancellationToken token)
+    {
         using var process = new Process { StartInfo = start };
         process.Start();
-        using var killOnCancel = token.Register(() =>
-            TryKillProcessTree(process));
+        using var killOnCancel = token.Register(() => TryKillProcessTree(process));
         var stdout = process.StandardOutput.ReadToEndAsync(token);
         var stderr = process.StandardError.ReadToEndAsync(token);
         try { await process.WaitForExitAsync(token); }
@@ -201,45 +383,62 @@ public sealed class DownloadEngine
             throw;
         }
         token.ThrowIfCancellationRequested();
-        var json = await stdout;
-        var diagnostic = await stderr;
-        if (process.ExitCode == 0)
+        return (process.ExitCode, await stdout, await stderr);
+    }
+
+    private static bool IsYouTubeHost(string host) =>
+        host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("youtube-nocookie.com", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".youtube-nocookie.com", StringComparison.OrdinalIgnoreCase);
+
+    private static VideoSearchCandidate? BuildCandidate(JsonElement entry, DownloadTrack query)
+    {
+        var track = BuildYouTubeTrack(entry, 1);
+        return track is null ? null : new VideoSearchCandidate(track, ScoreCandidate(entry, query), IsLiveCandidate(entry));
+    }
+
+    private static DownloadTrack? BuildYouTubeTrack(JsonElement entry, int number)
+    {
+        var id = ReadJsonString(entry, "id");
+        var title = FirstJsonString(entry, "track", "title");
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        var url = ReadJsonString(entry, "webpage_url") ?? ReadJsonString(entry, "original_url") ?? ReadJsonString(entry, "url");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var videoUri) || !IsYouTubeHost(videoUri.Host))
         {
-            try
-            {
-                using var document = JsonDocument.Parse(json);
-                var entries = document.RootElement.TryGetProperty("entries", out var list) && list.ValueKind == JsonValueKind.Array
-                    ? list.EnumerateArray().ToArray()
-                    : [document.RootElement];
-                var listedCandidates = entries
-                    .Where(entry => entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("id", out _))
-                    .ToArray();
-                var candidates = listedCandidates
-                    .Where(entry => !avoidLiveTracks || !IsLiveCandidate(entry))
-                    .ToArray();
-                if (avoidLiveTracks && listedCandidates.Length > 0 && candidates.Length == 0)
-                    throw new InvalidOperationException($"Só encontrei versões ao vivo para {track.Title}. Desative 'Evitar músicas ao vivo' nas configurações se quiser baixar uma delas.");
-                if (avoidLiveTracks && candidates.Length == 0)
-                    throw new InvalidOperationException($"Não encontrei um resultado confiável para {track.Title}. Desative 'Evitar músicas ao vivo' nas configurações para permitir a busca antiga.");
-                var best = candidates
-                    .Select(entry => (Entry: entry, Score: ScoreCandidate(entry, track)))
-                    .OrderByDescending(result => result.Score)
-                    .FirstOrDefault();
-                if (best.Entry.ValueKind == JsonValueKind.Object)
-                {
-                    if (best.Entry.TryGetProperty("webpage_url", out var page) && page.ValueKind == JsonValueKind.String)
-                        return page.GetString()!;
-                    var id = best.Entry.GetProperty("id").GetString();
-                    if (!string.IsNullOrWhiteSpace(id)) return $"https://www.youtube.com/watch?v={id}";
-                }
-            }
-            catch (JsonException) { }
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            url = $"https://www.youtube.com/watch?v={Uri.EscapeDataString(id)}";
         }
-        if (!string.IsNullOrWhiteSpace(diagnostic) && process.ExitCode != 0)
-            throw new InvalidOperationException(FormatYtDlpError(diagnostic));
-        if (avoidLiveTracks)
-            throw new InvalidOperationException($"Não consegui confirmar uma versão de estúdio para {track.Title}. Desative 'Evitar músicas ao vivo' nas configurações para permitir outros resultados.");
-        return $"ytsearch1:{query}";
+        var artist = FirstJsonString(entry, "artist", "creator", "uploader", "channel");
+        var album = ReadJsonString(entry, "album") ?? "";
+        var artwork = ReadJsonString(entry, "thumbnail");
+        if (string.IsNullOrWhiteSpace(artwork) && entry.TryGetProperty("thumbnails", out var thumbnails) && thumbnails.ValueKind == JsonValueKind.Array)
+            artwork = thumbnails.EnumerateArray().Select(item => ReadJsonString(item, "url"))
+                .LastOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        double? duration = entry.TryGetProperty("duration", out var durationValue) &&
+                           durationValue.ValueKind == JsonValueKind.Number && durationValue.TryGetDouble(out var seconds) && seconds > 0
+            ? seconds : null;
+        return new DownloadTrack
+        {
+            Number = number, Title = title.Trim(), Artist = artist ?? "", Album = album,
+            ArtworkUrl = artwork, SourceUrl = url, DurationSeconds = duration
+        };
+    }
+
+    private static string? FirstJsonString(JsonElement node, params string[] keys) =>
+        keys.Select(key => ReadJsonString(node, key)).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    private static string? ReadJsonString(JsonElement node, string key) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+
+    private async Task<string> FindBestVideoAsync(
+        string ytdlp, DownloadTrack track, CancellationToken token, Action<string>? statusChanged,
+        bool useChromeCookies, bool avoidLiveTracks)
+    {
+        var candidates = await SearchCandidatesAsync(track, token, useChromeCookies, avoidLiveTracks, statusChanged);
+        return candidates[0].Track.SourceUrl!;
     }
 
     private static readonly Regex LiveTitlePattern = new(
@@ -276,8 +475,9 @@ public sealed class DownloadEngine
     private static double ScoreCandidate(JsonElement candidate, DownloadTrack track)
     {
         var title = candidate.TryGetProperty("title", out var titleValue) ? titleValue.GetString() ?? "" : "";
+        var creator = FirstJsonString(candidate, "artist", "creator", "uploader", "channel") ?? "";
         var queryTokens = Tokens($"{track.Title} {track.Artist}");
-        var titleTokens = Tokens(title);
+        var titleTokens = Tokens($"{title} {creator}");
         var overlap = queryTokens.Count == 0 ? 0 : queryTokens.Intersect(titleTokens).Count() / (double)queryTokens.Count;
         var score = overlap * 0.72;
         if (track.DurationSeconds is > 0 && candidate.TryGetProperty("duration", out var durationValue) &&
@@ -303,52 +503,79 @@ public sealed class DownloadEngine
             .ToHashSet();
     }
 
-    private static async Task ApplyTagsAsync(string ffmpeg, string audioPath, DownloadTrack track, CancellationToken token)
+    private static async Task<string?> ApplyTagsAsync(string ffmpeg, string audioPath, DownloadTrack track, CancellationToken token)
     {
         var coverPath = Path.Combine(Path.GetTempPath(), $"Fetch-cover-{Guid.NewGuid():N}.jpg");
         var taggedPath = Path.Combine(Path.GetDirectoryName(audioPath)!, $".Fetch-{Guid.NewGuid():N}.mp3");
         var hasCover = false;
+        string? warning = null;
         try
         {
             if (Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artworkUri) && artworkUri.Scheme == Uri.UriSchemeHttps)
             {
-                var data = await Http.GetByteArrayAsync(artworkUri, token);
-                await File.WriteAllBytesAsync(coverPath, data, token);
-                hasCover = true;
+                try
+                {
+                    var data = await Http.GetByteArrayAsync(artworkUri, token);
+                    await File.WriteAllBytesAsync(coverPath, data, token);
+                    hasCover = data.Length > 0;
+                    if (!hasCover) warning = "A imagem da capa veio vazia; o arquivo será salvo com tags de texto.";
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+                {
+                    warning = $"Não foi possível carregar a capa; o arquivo será salvo com tags de texto. {ex.Message}";
+                }
             }
 
-            var start = new ProcessStartInfo
+            async Task<(int ExitCode, string Error)> RunTaggingAsync(bool includeCover)
             {
-                FileName = ffmpeg, UseShellExecute = false, RedirectStandardOutput = true,
-                RedirectStandardError = true, CreateNoWindow = true
-            };
-            foreach (var arg in new[] { "-y", "-i", audioPath }) start.ArgumentList.Add(arg);
-            if (hasCover) { start.ArgumentList.Add("-i"); start.ArgumentList.Add(coverPath); }
-            foreach (var arg in new[] { "-map", "0:a:0" }) start.ArgumentList.Add(arg);
-            if (hasCover) { start.ArgumentList.Add("-map"); start.ArgumentList.Add("1:v:0"); }
-            foreach (var arg in new[] { "-c:a", "copy" }) start.ArgumentList.Add(arg);
-            if (hasCover)
-                foreach (var arg in new[] { "-c:v", "mjpeg", "-disposition:v:0", "attached_pic" }) start.ArgumentList.Add(arg);
-            foreach (var arg in new[] { "-id3v2_version", "3", "-metadata", $"title={track.Title}", "-metadata", $"artist={track.Artist}" }) start.ArgumentList.Add(arg);
-            if (!string.IsNullOrWhiteSpace(track.Album))
-                foreach (var arg in new[] { "-metadata", $"album={track.Album}" }) start.ArgumentList.Add(arg);
-            start.ArgumentList.Add(taggedPath);
+                if (File.Exists(taggedPath)) File.Delete(taggedPath);
+                var start = new ProcessStartInfo
+                {
+                    FileName = ffmpeg, UseShellExecute = false, RedirectStandardOutput = true,
+                    RedirectStandardError = true, CreateNoWindow = true
+                };
+                foreach (var arg in new[] { "-y", "-i", audioPath }) start.ArgumentList.Add(arg);
+                if (includeCover) { start.ArgumentList.Add("-i"); start.ArgumentList.Add(coverPath); }
+                foreach (var arg in new[] { "-map", "0:a:0" }) start.ArgumentList.Add(arg);
+                if (includeCover) { start.ArgumentList.Add("-map"); start.ArgumentList.Add("1:v:0"); }
+                foreach (var arg in new[] { "-c:a", "copy" }) start.ArgumentList.Add(arg);
+                if (includeCover)
+                    foreach (var arg in new[] { "-c:v", "mjpeg", "-disposition:v:0", "attached_pic" }) start.ArgumentList.Add(arg);
+                foreach (var arg in new[] { "-id3v2_version", "3", "-metadata", $"title={track.Title}", "-metadata", $"artist={track.Artist}" }) start.ArgumentList.Add(arg);
+                if (!string.IsNullOrWhiteSpace(track.Album))
+                    foreach (var arg in new[] { "-metadata", $"album={track.Album}" }) start.ArgumentList.Add(arg);
+                start.ArgumentList.Add(taggedPath);
 
-            using var process = new Process { StartInfo = start };
-            process.Start();
-            using var killOnCancel = token.Register(() => TryKillProcessTree(process));
-            var stdout = process.StandardOutput.ReadToEndAsync(token);
-            var stderr = process.StandardError.ReadToEndAsync(token);
-            try { await process.WaitForExitAsync(token); }
-            catch (OperationCanceledException)
-            {
-                await EnsureProcessStoppedAsync(process);
-                throw;
+                using var process = new Process { StartInfo = start };
+                process.Start();
+                using var killOnCancel = token.Register(() => TryKillProcessTree(process));
+                var stdout = process.StandardOutput.ReadToEndAsync(token);
+                var stderr = process.StandardError.ReadToEndAsync(token);
+                try { await process.WaitForExitAsync(token); }
+                catch (OperationCanceledException)
+                {
+                    await EnsureProcessStoppedAsync(process);
+                    throw;
+                }
+                _ = await stdout;
+                var error = await stderr;
+                token.ThrowIfCancellationRequested();
+                return (process.ExitCode, error);
             }
-            _ = await stdout;
-            _ = await stderr;
-            token.ThrowIfCancellationRequested();
-            if (process.ExitCode == 0 && File.Exists(taggedPath)) File.Move(taggedPath, audioPath, overwrite: true);
+
+            var result = await RunTaggingAsync(hasCover);
+            if ((result.ExitCode != 0 || !File.Exists(taggedPath)) && hasCover)
+            {
+                warning = $"A capa não pôde ser incorporada; as tags serão tentadas sem ela. {result.Error.Trim()}";
+                result = await RunTaggingAsync(includeCover: false);
+            }
+            if (result.ExitCode == 0 && File.Exists(taggedPath))
+            {
+                File.Move(taggedPath, audioPath, overwrite: true);
+                return warning;
+            }
+            return $"Não foi possível aplicar as tags MP3; o áudio foi preservado. {result.Error.Trim()}";
         }
         finally
         {
@@ -375,8 +602,9 @@ public sealed class DownloadEngine
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    private static string MoveToAvailableFileName(string sourcePath, string outputDirectory, string baseName)
+    private static string MoveToAvailableFileName(string sourcePath, string outputDirectory, string baseName, out string? warning)
     {
+        warning = null;
         for (var suffix = 1; ; suffix++)
         {
             var fileName = suffix == 1 ? $"{baseName}.mp3" : $"{baseName} ({suffix}).mp3";
@@ -388,6 +616,52 @@ public sealed class DownloadEngine
                     File.Move(sourcePath, destination);
                 else
                     File.Copy(sourcePath, destination);
+                return destination;
+            }
+            catch (IOException) when (File.Exists(destination)) { }
+            catch (UnauthorizedAccessException) when (File.Exists(destination)) { }
+            catch (UnauthorizedAccessException moveError)
+            {
+                try
+                {
+                    File.Copy(sourcePath, destination);
+                    warning = "O Windows bloqueou a movimentação direta; o arquivo foi copiado para a pasta de destino.";
+                    return destination;
+                }
+                catch (IOException) when (File.Exists(destination)) { }
+                catch (Exception copyError) when (copyError is UnauthorizedAccessException or IOException)
+                {
+                    try
+                    {
+                        var recoveryDirectory = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "SpotiFetch", "Recovered");
+                        Directory.CreateDirectory(recoveryDirectory);
+                        var recoveredPath = CopyToAvailableFileName(sourcePath, recoveryDirectory, baseName);
+                        warning = $"Sem permissão na pasta escolhida. O arquivo foi preservado em: {recoveredPath}";
+                        return recoveredPath;
+                    }
+                    catch (Exception recoveryError) when (recoveryError is UnauthorizedAccessException or IOException)
+                    {
+                        throw new IOException(
+                            $"Não foi possível gravar em '{outputDirectory}' nem criar uma cópia de recuperação. " +
+                            $"O temporário permanece em '{sourcePath}'.", new AggregateException(moveError, copyError, recoveryError));
+                    }
+                }
+            }
+        }
+    }
+
+    private static string CopyToAvailableFileName(string sourcePath, string outputDirectory, string baseName)
+    {
+        for (var suffix = 1; ; suffix++)
+        {
+            var name = suffix == 1 ? $"{baseName}.mp3" : $"{baseName} ({suffix}).mp3";
+            var destination = Path.Combine(outputDirectory, name);
+            if (File.Exists(destination)) continue;
+            try
+            {
+                File.Copy(sourcePath, destination);
                 return destination;
             }
             catch (IOException) when (File.Exists(destination)) { }

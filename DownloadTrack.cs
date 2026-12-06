@@ -58,6 +58,8 @@ public sealed class DownloadTrack : INotifyPropertyChanged
     }
 
     public string ErrorDetails { get; set; } = "";
+    public string MetadataWarning { get; set; } = "";
+    public string StorageWarning { get; set; } = "";
     public DateTime? StartedAt { get; set; }
 
     public string FormatDisplay => string.IsNullOrWhiteSpace(Bitrate) || Bitrate == "—" ? "MP3" : $"MP3 · {Bitrate}";
